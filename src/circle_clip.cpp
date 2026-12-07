@@ -528,6 +528,15 @@ TV_REC_API tv_rec_status_t tv_rec_clip_circles(
             out_clipped->point_count = final_points.size();
         }
         out_clipped->segment_count = out_seg_id;
+        TV_REC_LOG_EMIT(
+            TV_REC_LOG_CH_CLIP,
+            TV_REC_LOG_INFO,
+            TV_REC_EV_CLIP_APPLIED,
+            static_cast<int32_t>(TV_REC_OK),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_CIRCLE_COUNT, circle_count),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_POINT_COUNT, out_clipped->point_count),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_SEG_COUNT, out_seg_id),
+            traverse::rec::detail::kv_f64(TV_REC_KEY_TRIM_M, applied_trim_m, TV_REC_SENS_GEO));
         return TV_REC_OK;
     } catch (const std::bad_alloc&) {
         return TV_REC_ERR_OUT_OF_MEMORY;

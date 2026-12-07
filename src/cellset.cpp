@@ -92,6 +92,17 @@ TV_REC_API tv_rec_status_t tv_rec_cellset_encode(
             return alloc_st;
         }
         std::memcpy(out_encoded->data, encoded.data(), encoded.size());
+        TV_REC_LOG_EMIT(
+            TV_REC_LOG_CH_H3,
+            TV_REC_LOG_DEBUG,
+            TV_REC_EV_H3_ENCODE,
+            static_cast<int32_t>(TV_REC_OK),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_CELL_COUNT, sorted.size()),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_BYTE_LEN, encoded.size()),
+            traverse::rec::detail::kv_u64(
+                TV_REC_KEY_SAMPLE_CELL,
+                sorted.empty() ? 0ull : sorted[0],
+                TV_REC_SENS_GEO));
         return TV_REC_OK;
     } catch (const std::bad_alloc&) {
         return TV_REC_ERR_OUT_OF_MEMORY;
@@ -121,6 +132,12 @@ TV_REC_API tv_rec_status_t tv_rec_cellset_decode(
 
     const uint8_t format_ver = data[0];
     if (format_ver != static_cast<uint8_t>(TV_REC_CELLSET_FORMAT_VERSION_V1)) {
+        TV_REC_LOG_EMIT(
+            TV_REC_LOG_CH_H3,
+            TV_REC_LOG_WARN,
+            TV_REC_EV_H3_DECODE_ERR,
+            static_cast<int32_t>(TV_REC_ERR_UNSUPPORTED_VERSION),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_FORMAT_VER, format_ver));
         return TV_REC_ERR_UNSUPPORTED_VERSION;
     }
     const uint8_t h3_major = data[1];
@@ -181,6 +198,13 @@ TV_REC_API tv_rec_status_t tv_rec_cellset_decode(
     }
     *out_cell_ids = arr;
     *out_count = count;
+    TV_REC_LOG_EMIT(
+        TV_REC_LOG_CH_H3,
+        TV_REC_LOG_DEBUG,
+        TV_REC_EV_H3_DECODE,
+        static_cast<int32_t>(TV_REC_OK),
+        traverse::rec::detail::kv_u64(TV_REC_KEY_CELL_COUNT, count),
+        traverse::rec::detail::kv_u64(TV_REC_KEY_H3_MAJOR, h3_major));
     return TV_REC_OK;
 }
 

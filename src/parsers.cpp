@@ -1379,7 +1379,26 @@ TV_REC_API tv_rec_status_t tv_rec_parse_fit_bytes(
     size_t len,
     tv_rec_parsed_track_t* out_track
 ) {
-    return traverse::rec::detail::parse_fit_impl(data, len, out_track);
+    const tv_rec_status_t st = traverse::rec::detail::parse_fit_impl(data, len, out_track);
+    if (st == TV_REC_OK && out_track != nullptr) {
+        TV_REC_LOG_EMIT(
+            TV_REC_LOG_CH_PARSER,
+            TV_REC_LOG_INFO,
+            TV_REC_EV_PARSER_TRACK,
+            static_cast<int32_t>(st),
+            traverse::rec::detail::kv_enum(TV_REC_KEY_IMPORT_FMT, static_cast<uint32_t>(TV_REC_FMT_FIT)),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_POINT_COUNT, out_track->point_count),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_BYTE_LEN, len));
+    } else {
+        TV_REC_LOG_EMIT(
+            TV_REC_LOG_CH_PARSER,
+            TV_REC_LOG_WARN,
+            TV_REC_EV_PARSER_REJECT,
+            static_cast<int32_t>(st),
+            traverse::rec::detail::kv_enum(TV_REC_KEY_IMPORT_FMT, static_cast<uint32_t>(TV_REC_FMT_FIT)),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_BYTE_LEN, len));
+    }
+    return st;
 }
 
 TV_REC_API tv_rec_status_t tv_rec_parse_fit_fd(int fd, tv_rec_parsed_track_t* out_track) {
@@ -1391,9 +1410,15 @@ TV_REC_API tv_rec_status_t tv_rec_parse_fit_fd(int fd, tv_rec_parsed_track_t* ou
     const tv_rec_status_t st =
         traverse::rec::detail::read_all_pread(fd, TV_REC_PARSER_MAX_FILE_BYTES, raw);
     if (st != TV_REC_OK) {
+        TV_REC_LOG_EMIT(
+            TV_REC_LOG_CH_PARSER,
+            TV_REC_LOG_WARN,
+            TV_REC_EV_PARSER_REJECT,
+            static_cast<int32_t>(st),
+            traverse::rec::detail::kv_enum(TV_REC_KEY_IMPORT_FMT, static_cast<uint32_t>(TV_REC_FMT_FIT)));
         return st;
     }
-    return traverse::rec::detail::parse_fit_impl(raw.data(), raw.size(), out_track);
+    return tv_rec_parse_fit_bytes(raw.data(), raw.size(), out_track);
 }
 
 TV_REC_API tv_rec_status_t tv_rec_parse_gpx_bytes(
@@ -1401,7 +1426,26 @@ TV_REC_API tv_rec_status_t tv_rec_parse_gpx_bytes(
     size_t len,
     tv_rec_parsed_track_t* out_track
 ) {
-    return traverse::rec::detail::parse_gpx_impl(data, len, out_track);
+    const tv_rec_status_t st = traverse::rec::detail::parse_gpx_impl(data, len, out_track);
+    if (st == TV_REC_OK && out_track != nullptr) {
+        TV_REC_LOG_EMIT(
+            TV_REC_LOG_CH_PARSER,
+            TV_REC_LOG_INFO,
+            TV_REC_EV_PARSER_TRACK,
+            static_cast<int32_t>(st),
+            traverse::rec::detail::kv_enum(TV_REC_KEY_IMPORT_FMT, static_cast<uint32_t>(TV_REC_FMT_GPX)),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_POINT_COUNT, out_track->point_count),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_BYTE_LEN, len));
+    } else {
+        TV_REC_LOG_EMIT(
+            TV_REC_LOG_CH_PARSER,
+            TV_REC_LOG_WARN,
+            TV_REC_EV_PARSER_REJECT,
+            static_cast<int32_t>(st),
+            traverse::rec::detail::kv_enum(TV_REC_KEY_IMPORT_FMT, static_cast<uint32_t>(TV_REC_FMT_GPX)),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_BYTE_LEN, len));
+    }
+    return st;
 }
 
 TV_REC_API tv_rec_status_t tv_rec_parse_gpx_fd(int fd, tv_rec_parsed_track_t* out_track) {
@@ -1413,9 +1457,15 @@ TV_REC_API tv_rec_status_t tv_rec_parse_gpx_fd(int fd, tv_rec_parsed_track_t* ou
     const tv_rec_status_t st =
         traverse::rec::detail::read_all_pread(fd, TV_REC_PARSER_MAX_FILE_BYTES, raw);
     if (st != TV_REC_OK) {
+        TV_REC_LOG_EMIT(
+            TV_REC_LOG_CH_PARSER,
+            TV_REC_LOG_WARN,
+            TV_REC_EV_PARSER_REJECT,
+            static_cast<int32_t>(st),
+            traverse::rec::detail::kv_enum(TV_REC_KEY_IMPORT_FMT, static_cast<uint32_t>(TV_REC_FMT_GPX)));
         return st;
     }
-    return traverse::rec::detail::parse_gpx_impl(raw.data(), raw.size(), out_track);
+    return tv_rec_parse_gpx_bytes(raw.data(), raw.size(), out_track);
 }
 
 TV_REC_API tv_rec_status_t tv_rec_parse_tcx_bytes(
@@ -1423,7 +1473,26 @@ TV_REC_API tv_rec_status_t tv_rec_parse_tcx_bytes(
     size_t len,
     tv_rec_parsed_track_t* out_track
 ) {
-    return traverse::rec::detail::parse_tcx_impl(data, len, out_track);
+    const tv_rec_status_t st = traverse::rec::detail::parse_tcx_impl(data, len, out_track);
+    if (st == TV_REC_OK && out_track != nullptr) {
+        TV_REC_LOG_EMIT(
+            TV_REC_LOG_CH_PARSER,
+            TV_REC_LOG_INFO,
+            TV_REC_EV_PARSER_TRACK,
+            static_cast<int32_t>(st),
+            traverse::rec::detail::kv_enum(TV_REC_KEY_IMPORT_FMT, static_cast<uint32_t>(TV_REC_FMT_TCX)),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_POINT_COUNT, out_track->point_count),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_BYTE_LEN, len));
+    } else {
+        TV_REC_LOG_EMIT(
+            TV_REC_LOG_CH_PARSER,
+            TV_REC_LOG_WARN,
+            TV_REC_EV_PARSER_REJECT,
+            static_cast<int32_t>(st),
+            traverse::rec::detail::kv_enum(TV_REC_KEY_IMPORT_FMT, static_cast<uint32_t>(TV_REC_FMT_TCX)),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_BYTE_LEN, len));
+    }
+    return st;
 }
 
 TV_REC_API tv_rec_status_t tv_rec_parse_tcx_fd(int fd, tv_rec_parsed_track_t* out_track) {
@@ -1435,9 +1504,15 @@ TV_REC_API tv_rec_status_t tv_rec_parse_tcx_fd(int fd, tv_rec_parsed_track_t* ou
     const tv_rec_status_t st =
         traverse::rec::detail::read_all_pread(fd, TV_REC_PARSER_MAX_FILE_BYTES, raw);
     if (st != TV_REC_OK) {
+        TV_REC_LOG_EMIT(
+            TV_REC_LOG_CH_PARSER,
+            TV_REC_LOG_WARN,
+            TV_REC_EV_PARSER_REJECT,
+            static_cast<int32_t>(st),
+            traverse::rec::detail::kv_enum(TV_REC_KEY_IMPORT_FMT, static_cast<uint32_t>(TV_REC_FMT_TCX)));
         return st;
     }
-    return traverse::rec::detail::parse_tcx_impl(raw.data(), raw.size(), out_track);
+    return tv_rec_parse_tcx_bytes(raw.data(), raw.size(), out_track);
 }
 
 TV_REC_API tv_rec_status_t tv_rec_stream_zip_bytes(
@@ -1452,7 +1527,16 @@ TV_REC_API tv_rec_status_t tv_rec_stream_zip_bytes(
     traverse::rec::detail::ZipSource src{};
     src.mem = data;
     src.total_size = len;
-    return traverse::rec::detail::stream_zip_impl(src, on_entry, user_ctx);
+    const tv_rec_status_t st = traverse::rec::detail::stream_zip_impl(src, on_entry, user_ctx);
+    if (st != TV_REC_OK) {
+        TV_REC_LOG_EMIT(
+            TV_REC_LOG_CH_PARSER,
+            TV_REC_LOG_WARN,
+            TV_REC_EV_ZIP_REJECT,
+            static_cast<int32_t>(st),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_BYTE_LEN, len));
+    }
+    return st;
 }
 
 TV_REC_API tv_rec_status_t tv_rec_stream_zip_fd(
@@ -1473,7 +1557,16 @@ TV_REC_API tv_rec_status_t tv_rec_stream_zip_fd(
     traverse::rec::detail::ZipSource src{};
     src.fd = fd;
     src.total_size = static_cast<uint64_t>(st.st_size);
-    return traverse::rec::detail::stream_zip_impl(src, on_entry, user_ctx);
+    const tv_rec_status_t rc = traverse::rec::detail::stream_zip_impl(src, on_entry, user_ctx);
+    if (rc != TV_REC_OK) {
+        TV_REC_LOG_EMIT(
+            TV_REC_LOG_CH_PARSER,
+            TV_REC_LOG_WARN,
+            TV_REC_EV_ZIP_REJECT,
+            static_cast<int32_t>(rc),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_BYTE_LEN, src.total_size));
+    }
+    return rc;
 }
 
 TV_REC_API void tv_rec_parsed_track_free(tv_rec_parsed_track_t* track) {

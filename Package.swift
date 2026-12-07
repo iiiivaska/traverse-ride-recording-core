@@ -39,6 +39,7 @@ let package = Package(
             ],
             sources: [
                 "src/rec_core.cpp",
+                "src/rec_log.cpp",
                 "src/wal.cpp",
                 "src/anticheat.cpp",
                 "src/inflate.cpp",

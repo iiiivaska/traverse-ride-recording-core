@@ -5,7 +5,7 @@
 - **Export Prefix**: `tv_rec_*` (compiled with `-fvisibility=hidden`; public symbols marked `TV_REC_API`)
 - **Exception Boundary**: Zero C++ exceptions cross the C11 ABI.
 
-## Public Symbols (`v0.1.0`)
+## Public Symbols (`v0.2.0`)
 
 ### ABI & Allocator
 
@@ -52,3 +52,15 @@
 | `tv_rec_cellset_free` | `void tv_rec_cellset_free(uint64_t* cell_ids)` | Frees decoded cell ID array. |
 | `tv_rec_clip_circles` | `tv_rec_status_t tv_rec_clip_circles(const tv_rec_gps_fix_t* points, size_t point_count, const tv_rec_circle_t* circles, size_t circle_count, const tv_rec_clip_config_t* config, tv_rec_clipped_track_t* out_clipped)` | Analytically clips polylines on every circle entry/exit (including mid-segment pass-through), splits into distinct segments, and applies deterministic seeded `50–150 m` extra boundary trim. |
 | `tv_rec_clipped_track_free` | `void tv_rec_clipped_track_free(tv_rec_clipped_track_t* clipped)` | Frees clipped track points and resets fields. |
+
+### Zero-Coupling Typed C11 Logging (`ADR-006`, added in `v0.2.0`)
+
+| Symbol | Signature | Semantics |
+| --- | --- | --- |
+| `tv_rec_log_register_sink` | `tv_rec_status_t tv_rec_log_register_sink(tv_rec_log_sink_fn fn, void* ctx)` | Registers one-time immutable process-lifetime `128 B` POD log sink strictly before creating any handle (`TV_REC_ERR_INVALID_ARG` on repeat). |
+| `tv_rec_log_set_channel_level` | `void tv_rec_log_set_channel_level(uint16_t channel_id, tv_rec_log_level_t min_level)` | Atomically updates minimum log level for a numeric `sdk.rec.*` channel. |
+| `tv_rec_log_get_channel_level` | `tv_rec_log_level_t tv_rec_log_get_channel_level(uint16_t channel_id)` | Reads current atomic minimum log level for a channel. |
+| `tv_rec_log_event_name` | `const char* tv_rec_log_event_name(uint16_t event_id)` | Static compile-time event dictionary decoder (zero allocation, never returns `NULL`). |
+| `tv_rec_log_channel_name` | `const char* tv_rec_log_channel_name(uint16_t channel_id)` | Static compile-time channel dictionary decoder (zero allocation, never returns `NULL`). |
+| `tv_rec_log_key_name` | `const char* tv_rec_log_key_name(uint16_t key_id)` | Static compile-time KV key dictionary decoder (zero allocation, never returns `NULL`; fields carry `sensitivity = NONE\|GEO\|PHI\|PATH`). |
+| `tv_rec_log_dict_version` | `uint16_t tv_rec_log_dict_version(void)` | Returns `TV_REC_LOG_DICT_VERSION` (`1u`). |

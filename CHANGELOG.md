@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased (`v0.1.0` Walking Skeleton)
+## 0.2.0
+
+- Added autonomous zero-coupling C11 typed log sink (`tv_rec_log_register_sink`, `tv_rec_log_set_channel_level`, `tv_rec_log_get_channel_level`, `tv_rec_log_event_name`, `tv_rec_log_channel_name`, `tv_rec_log_key_name`, `tv_rec_log_dict_version`) with fixed `128 B` POD `tv_rec_log_record_t` records, numeric `sdk.rec.*` channels, and mandatory per-field `sensitivity = NONE|GEO|PHI|PATH` (`ADR-006`).
+- Emits zero-allocation structured telemetry on WAL, parser/ZIP, anti-cheat, H3 cellset, and circle-clip paths with zero raw strings or unmasked GPS/PHI data.
+
+## 0.1.0 — Walking Skeleton
 
 - Implemented 1Hz durable binary WAL (`tv_rec_wal_open`, `tv_rec_wal_append_fix`, `tv_rec_wal_recover`, `tv_rec_wal_close`) with IEEE CRC32 framing, immediate `fsync`, crash tail truncation, OEM-kill gap segment splitting, and `fixtures/wal_v1_golden.bin`.
 - Implemented DEM-aware segment anti-cheat state machine (`tv_rec_classify_segments`) with `tv_rec_elevation_fn` callback, downhill exemption (`< -3%`), pedal-assist safe ceiling (`<= 45 km/h`), sustained flat/uphill detection (`> 25 s`), extreme speed detection (`> 75 km/h`), short gap interpolation markers (`< 300 m`), teleport breaks (`> 300 m` / `> 90 km/h`), and stationary/accuracy drift filtering.

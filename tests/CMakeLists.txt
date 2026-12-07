@@ -32,6 +32,27 @@ add_test(
     COMMAND test_cellset_and_clip "${CMAKE_SOURCE_DIR}/fixtures/hexset_v1_golden.bin"
 )
 
+tv_rec_add_unit_test(test_rec_log test_rec_log.cpp)
+add_test(NAME test_rec_log COMMAND test_rec_log)
+
+add_executable(test_rec_log_macro
+    test_rec_log_macro.cpp
+    $<TARGET_OBJECTS:traverse_ride_recording_obj>
+)
+target_include_directories(test_rec_log_macro PRIVATE
+    "${CMAKE_SOURCE_DIR}/include"
+    "${CMAKE_SOURCE_DIR}/src"
+)
+target_compile_features(test_rec_log_macro PRIVATE cxx_std_20)
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|AppleClang|GNU")
+    target_compile_options(test_rec_log_macro PRIVATE -Wall -Wextra -Wpedantic)
+    if(TV_REC_ENABLE_ASAN)
+        target_compile_options(test_rec_log_macro PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(test_rec_log_macro PRIVATE -fsanitize=address,undefined)
+    endif()
+endif()
+add_test(NAME test_rec_log_macro COMMAND test_rec_log_macro)
+
 if(TV_REC_ENABLE_LIBFUZZER)
     # Link coverage-instrumented OBJECT files directly with libFuzzer runtime so
     # every branch inside FIT/GPX/TCX/ZIP/DEFLATE parsers reports coverage feedback.

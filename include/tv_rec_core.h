@@ -321,6 +321,138 @@ TV_REC_API tv_rec_status_t tv_rec_clip_circles(
 /* Releases memory inside tv_rec_clipped_track_t and resets all fields to zero. */
 TV_REC_API void tv_rec_clipped_track_free(tv_rec_clipped_track_t* clipped);
 
+/* -------------------------------------------------------------------------- */
+/* Zero-Coupling Typed C11 Log Contract (ADR-006 §3.1)                        */
+/* -------------------------------------------------------------------------- */
+
+#define TV_REC_LOG_ABI_VERSION 1u
+#define TV_REC_LOG_DICT_VERSION 1u
+#define TV_REC_LOG_MAX_KV 6u
+
+typedef enum tv_rec_log_level_t {
+    TV_REC_LOG_TRACE = 0,
+    TV_REC_LOG_DEBUG = 1,
+    TV_REC_LOG_INFO = 2,
+    TV_REC_LOG_WARN = 3,
+    TV_REC_LOG_ERROR = 4,
+    TV_REC_LOG_FATAL = 5,
+    TV_REC_LOG_OFF = 6
+} tv_rec_log_level_t;
+
+typedef enum tv_rec_log_kv_type_t {
+    TV_REC_KV_NONE = 0,
+    TV_REC_KV_I64 = 1,
+    TV_REC_KV_U64 = 2,
+    TV_REC_KV_F64 = 3,
+    TV_REC_KV_BOOL = 4,
+    TV_REC_KV_ENUM_U32 = 5
+} tv_rec_log_kv_type_t;
+
+typedef enum tv_rec_log_sensitivity_t {
+    TV_REC_SENS_NONE = 0,
+    TV_REC_SENS_GEO = 1,
+    TV_REC_SENS_PHI = 2,
+    TV_REC_SENS_PATH = 3
+} tv_rec_log_sensitivity_t;
+
+typedef enum tv_rec_log_channel_t {
+    TV_REC_LOG_CH_WAL = 0,
+    TV_REC_LOG_CH_PARSER = 1,
+    TV_REC_LOG_CH_ANTICHEAT = 2,
+    TV_REC_LOG_CH_H3 = 3,
+    TV_REC_LOG_CH_CLIP = 4,
+    TV_REC_LOG_CH_COUNT = 5
+} tv_rec_log_channel_t;
+
+typedef enum tv_rec_log_event_t {
+    TV_REC_EV_UNKNOWN = 0,
+    TV_REC_EV_WAL_OPEN = 1,
+    TV_REC_EV_WAL_APPEND_ERR = 2,
+    TV_REC_EV_WAL_FSYNC_SLOW = 3,
+    TV_REC_EV_WAL_RECOVER = 4,
+    TV_REC_EV_WAL_CORRUPT_TAIL = 5,
+    TV_REC_EV_WAL_CLOSE = 6,
+    TV_REC_EV_PARSER_TRACK = 10,
+    TV_REC_EV_PARSER_REJECT = 11,
+    TV_REC_EV_ZIP_ENTRY = 12,
+    TV_REC_EV_ZIP_REJECT = 13,
+    TV_REC_EV_ANTICHEAT_SUMMARY = 20,
+    TV_REC_EV_ANTICHEAT_ANOMALY = 21,
+    TV_REC_EV_H3_ENCODE = 30,
+    TV_REC_EV_H3_DECODE = 31,
+    TV_REC_EV_H3_DECODE_ERR = 32,
+    TV_REC_EV_CLIP_APPLIED = 40
+} tv_rec_log_event_t;
+
+typedef enum tv_rec_log_key_t {
+    TV_REC_KEY_NONE = 0,
+    TV_REC_KEY_FORMAT_VER = 1,
+    TV_REC_KEY_FSYNC_US = 2,
+    TV_REC_KEY_FIX_COUNT = 3,
+    TV_REC_KEY_SEG_COUNT = 4,
+    TV_REC_KEY_GAP_BREAKS = 5,
+    TV_REC_KEY_TRUNC_BYTES = 6,
+    TV_REC_KEY_POINT_COUNT = 7,
+    TV_REC_KEY_IMPORT_FMT = 8,
+    TV_REC_KEY_BYTE_LEN = 9,
+    TV_REC_KEY_MOTORIZED_CNT = 10,
+    TV_REC_KEY_TELEPORT_CNT = 11,
+    TV_REC_KEY_DRIFT_CNT = 12,
+    TV_REC_KEY_CELL_COUNT = 13,
+    TV_REC_KEY_H3_MAJOR = 14,
+    TV_REC_KEY_CIRCLE_COUNT = 15,
+    TV_REC_KEY_TRIM_M = 16,
+    TV_REC_KEY_PATH_HASH = 17,
+    TV_REC_KEY_SAMPLE_CELL = 18,
+    TV_REC_KEY_HEART_RATE = 19
+} tv_rec_log_key_t;
+
+typedef struct tv_rec_log_kv_t {
+    uint16_t key_id;
+    uint8_t type;
+    uint8_t sensitivity;
+    uint32_t reserved;
+    union {
+        int64_t i64;
+        uint64_t u64;
+        double f64;
+    } value;
+} tv_rec_log_kv_t;
+
+typedef struct tv_rec_log_record_t {
+    uint32_t struct_size;
+    uint16_t abi_version;
+    uint16_t dict_version;
+    uint16_t channel_id;
+    uint16_t event_id;
+    uint8_t level;
+    uint8_t kv_count;
+    uint16_t reserved;
+    int32_t status_code;
+    uint32_t tid_hash;
+    uint64_t mono_ns;
+    tv_rec_log_kv_t kvs[TV_REC_LOG_MAX_KV];
+} tv_rec_log_record_t;
+
+#ifdef __cplusplus
+static_assert(sizeof(tv_rec_log_kv_t) == 16u, "tv_rec_log_kv_t ABI layout must stay 16 bytes");
+static_assert(sizeof(tv_rec_log_record_t) == 128u, "tv_rec_log_record_t ABI layout must stay 128 bytes");
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+_Static_assert(sizeof(tv_rec_log_kv_t) == 16u, "tv_rec_log_kv_t ABI layout must stay 16 bytes");
+_Static_assert(sizeof(tv_rec_log_record_t) == 128u, "tv_rec_log_record_t ABI layout must stay 128 bytes");
+#endif
+
+typedef void (*tv_rec_log_sink_fn)(const tv_rec_log_record_t* record, void* ctx);
+
+/* INVARIANT (ADR-006 §3.1): register immutable process-lifetime sink strictly before creating any handle. */
+TV_REC_API tv_rec_status_t tv_rec_log_register_sink(tv_rec_log_sink_fn fn, void* ctx);
+TV_REC_API void tv_rec_log_set_channel_level(uint16_t channel_id, tv_rec_log_level_t min_level);
+TV_REC_API tv_rec_log_level_t tv_rec_log_get_channel_level(uint16_t channel_id);
+TV_REC_API const char* tv_rec_log_event_name(uint16_t event_id);
+TV_REC_API const char* tv_rec_log_channel_name(uint16_t channel_id);
+TV_REC_API const char* tv_rec_log_key_name(uint16_t key_id);
+TV_REC_API uint16_t tv_rec_log_dict_version(void);
+
 #ifdef __cplusplus
 }
 #endif

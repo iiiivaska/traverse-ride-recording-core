@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
 project(TraVerseRideRecordingCore
-    VERSION 0.1.0
+    VERSION 0.2.0
     DESCRIPTION "Autonomous C++20/C11 GPS WAL recording, clean-room import parsers, H3 v4 codec, and circle clip SDK"
     LANGUAGES C CXX
 )
@@ -18,6 +18,7 @@ endif()
 
 add_library(traverse_ride_recording_obj OBJECT
     src/rec_core.cpp
+    src/rec_log.cpp
     src/wal.cpp
     src/anticheat.cpp
     src/inflate.cpp

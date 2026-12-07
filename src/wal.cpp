@@ -387,6 +387,17 @@ TV_REC_API tv_rec_status_t tv_rec_wal_open(const char* path, tv_rec_wal_t** out_
     handle->format_version = format_version;
     handle->dev = st.st_dev;
     handle->ino = st.st_ino;
+    traverse::rec::detail::log_mark_handle_created();
+    TV_REC_LOG_EMIT(
+        TV_REC_LOG_CH_WAL,
+        TV_REC_LOG_INFO,
+        TV_REC_EV_WAL_OPEN,
+        static_cast<int32_t>(TV_REC_OK),
+        traverse::rec::detail::kv_u64(TV_REC_KEY_FORMAT_VER, handle->format_version),
+        traverse::rec::detail::kv_u64(
+            TV_REC_KEY_PATH_HASH,
+            traverse::rec::detail::log_hash_path(path),
+            TV_REC_SENS_PATH));
     *out_wal = handle;
     return TV_REC_OK;
 }
@@ -406,13 +417,35 @@ TV_REC_API tv_rec_status_t tv_rec_wal_append_fix(tv_rec_wal_t* wal, const tv_rec
     traverse::rec::detail::encode_wal_v1_frame(*fix, frame);
 
     const off_t prev_offset = wal->write_offset;
+    const uint64_t t0_ns = traverse::rec::detail::log_level_enabled(TV_REC_LOG_CH_WAL, TV_REC_LOG_WARN)
+        ? traverse::rec::detail::log_monotonic_boot_ns()
+        : 0ull;
     if (!traverse::rec::detail::pwrite_all(wal->fd, frame, sizeof(frame), prev_offset) ||
         !traverse::rec::detail::fsync_retry(wal->fd)) {
         if (::ftruncate(wal->fd, prev_offset) != 0) {
             // Best-effort rollback on I/O failure; caller receives TV_REC_ERR_IO
         }
         (void)traverse::rec::detail::fsync_retry(wal->fd);
+        TV_REC_LOG_EMIT(
+            TV_REC_LOG_CH_WAL,
+            TV_REC_LOG_ERROR,
+            TV_REC_EV_WAL_APPEND_ERR,
+            static_cast<int32_t>(TV_REC_ERR_IO),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_FORMAT_VER, wal->format_version));
         return TV_REC_ERR_IO;
+    }
+
+    if (t0_ns != 0ull) {
+        const uint64_t fsync_us = (traverse::rec::detail::log_monotonic_boot_ns() - t0_ns) / 1000ull;
+        if (fsync_us >= 5000ull) {
+            TV_REC_LOG_EMIT(
+                TV_REC_LOG_CH_WAL,
+                TV_REC_LOG_WARN,
+                TV_REC_EV_WAL_FSYNC_SLOW,
+                static_cast<int32_t>(TV_REC_OK),
+                traverse::rec::detail::kv_u64(TV_REC_KEY_FSYNC_US, fsync_us),
+                traverse::rec::detail::kv_u64(TV_REC_KEY_FORMAT_VER, wal->format_version));
+        }
     }
 
     wal->write_offset = prev_offset + static_cast<off_t>(sizeof(frame));
@@ -485,6 +518,29 @@ TV_REC_API tv_rec_status_t tv_rec_wal_recover(
     out_recovery->segment_count = seg_count;
     out_recovery->gap_break_count = gap_count;
     out_recovery->truncated_tail_bytes = trunc_bytes;
+    if (dropped != 0u) {
+        TV_REC_LOG_EMIT(
+            TV_REC_LOG_CH_WAL,
+            TV_REC_LOG_WARN,
+            TV_REC_EV_WAL_CORRUPT_TAIL,
+            static_cast<int32_t>(TV_REC_OK),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_TRUNC_BYTES, trunc_bytes),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_FIX_COUNT, out_recovery->fix_count),
+            traverse::rec::detail::kv_u64(
+                TV_REC_KEY_PATH_HASH,
+                traverse::rec::detail::log_hash_path(path),
+                TV_REC_SENS_PATH));
+    } else {
+        TV_REC_LOG_EMIT(
+            TV_REC_LOG_CH_WAL,
+            TV_REC_LOG_INFO,
+            TV_REC_EV_WAL_RECOVER,
+            static_cast<int32_t>(TV_REC_OK),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_FORMAT_VER, version),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_FIX_COUNT, out_recovery->fix_count),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_SEG_COUNT, seg_count),
+            traverse::rec::detail::kv_u64(TV_REC_KEY_GAP_BREAKS, gap_count));
+    }
     return TV_REC_OK;
 }
 
@@ -514,6 +570,12 @@ TV_REC_API tv_rec_status_t tv_rec_wal_close(tv_rec_wal_t* wal) {
         }
         wal->fd = -1;
     }
+    TV_REC_LOG_EMIT(
+        TV_REC_LOG_CH_WAL,
+        TV_REC_LOG_INFO,
+        TV_REC_EV_WAL_CLOSE,
+        static_cast<int32_t>(status),
+        traverse::rec::detail::kv_u64(TV_REC_KEY_FORMAT_VER, wal->format_version));
     std::free(wal);
     return status;
 }

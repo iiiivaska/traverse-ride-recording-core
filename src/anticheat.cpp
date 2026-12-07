@@ -422,6 +422,26 @@ TV_REC_API tv_rec_status_t tv_rec_classify_segments(
         out_result->teleport_break_count = teleport_count;
         out_result->interpolation_gap_count = interp_count;
         out_result->drift_filtered_count = drift_count;
+        if (motorized_count > 0u || teleport_count > 0u) {
+            TV_REC_LOG_EMIT(
+                TV_REC_LOG_CH_ANTICHEAT,
+                TV_REC_LOG_WARN,
+                TV_REC_EV_ANTICHEAT_ANOMALY,
+                static_cast<int32_t>(TV_REC_OK),
+                traverse::rec::detail::kv_u64(TV_REC_KEY_MOTORIZED_CNT, motorized_count),
+                traverse::rec::detail::kv_u64(TV_REC_KEY_TELEPORT_CNT, teleport_count),
+                traverse::rec::detail::kv_u64(TV_REC_KEY_DRIFT_CNT, drift_count),
+                traverse::rec::detail::kv_u64(TV_REC_KEY_SEG_COUNT, segments.size()));
+        } else {
+            TV_REC_LOG_EMIT(
+                TV_REC_LOG_CH_ANTICHEAT,
+                TV_REC_LOG_DEBUG,
+                TV_REC_EV_ANTICHEAT_SUMMARY,
+                static_cast<int32_t>(TV_REC_OK),
+                traverse::rec::detail::kv_u64(TV_REC_KEY_POINT_COUNT, fix_count),
+                traverse::rec::detail::kv_u64(TV_REC_KEY_SEG_COUNT, segments.size()),
+                traverse::rec::detail::kv_u64(TV_REC_KEY_DRIFT_CNT, drift_count));
+        }
         return TV_REC_OK;
     } catch (const std::bad_alloc&) {
         return TV_REC_ERR_OUT_OF_MEMORY;
