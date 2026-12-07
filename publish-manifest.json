@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "sdk": "ride-recording-core",
+  "target_repo": "iiiivaska/traverse-ride-recording-core",
+  "visibility": "public",
+  "license": "Proprietary-Internal-OpenSourceReady",
+  "include": [
+    "README.md",
+    "API.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "publish-manifest.json",
+    ".gitattributes",
+    "CMakeLists.txt",
+    "Package.swift",
+    "settings.gradle.kts",
+    "build.gradle.kts",
+    "include/",
+    "src/",
+    "exports/",
+    "ios/",
+    "android/",
+    "examples/",
+    "fixtures/",
+    "tests/",
+    "fuzz/",
+    ".github/"
+  ],
+  "required_files": [
+    "README.md",
+    "API.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "fixtures/PROVENANCE.md",
+    "fixtures/wal_v1_golden.bin",
+    "fixtures/hexset_v1_golden.bin",
+    "CMakeLists.txt",
+    "Package.swift",
+    "settings.gradle.kts",
+    "include/tv_rec_core.h"
+  ],
+  "synthetic_bboxes": [
+    {
+      "name": "berlin-tiergarten-synthetic",
+      "min_lat": 52.500,
+      "max_lat": 52.530,
+      "min_lon": 13.330,
+      "max_lon": 13.390
+    },
+    {
+      "name": "procedural-null-island-grid",
+      "min_lat": 0.000,
+      "max_lat": 1.000,
+      "min_lon": 0.000,
+      "max_lon": 1.000
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+# `ride-recording-core` C11 ABI Contract (`tv_rec_core.h`)
+
+- **ABI Version**: `TV_REC_CORE_ABI_VERSION = 1u`
+- **H3 Major Pin**: `TV_REC_H3_PIN_MAJOR = 4u`
+- **Export Prefix**: `tv_rec_*` (compiled with `-fvisibility=hidden`; public symbols marked `TV_REC_API`)
+- **Exception Boundary**: Zero C++ exceptions cross the C11 ABI.
+
+## Public Symbols (`v0.1.0`)
+
+### ABI & Allocator
+
+| Symbol | Signature | Semantics |
+| --- | --- | --- |
+| `tv_rec_abi_version` | `uint32_t tv_rec_abi_version(void)` | Returns `TV_REC_CORE_ABI_VERSION` (`1u`). |
+| `tv_rec_h3_pin_major` | `uint32_t tv_rec_h3_pin_major(void)` | Returns pinned H3 major version (`4u`). |
+| `tv_rec_buffer_alloc` | `tv_rec_status_t tv_rec_buffer_alloc(size_t len, tv_rec_buffer_t* out_buf)` | Allocates a zero-initialized byte buffer owned by the SDK allocator. |
+| `tv_rec_buffer_free` | `void tv_rec_buffer_free(tv_rec_buffer_t* buf)` | Frees a buffer allocated by `tv_rec_*` and resets fields to zero. |
+
+### 1Hz Durable Binary WAL & `N-1` Recovery
+
+| Symbol | Signature | Semantics |
+| --- | --- | --- |
+| `tv_rec_wal_open` | `tv_rec_status_t tv_rec_wal_open(const char* path, tv_rec_wal_t** out_wal)` | Opens/creates a v1 binary WAL (`fsync` on new header; truncates corrupt crash tail on reopen). |
+| `tv_rec_wal_append_fix` | `tv_rec_status_t tv_rec_wal_append_fix(tv_rec_wal_t* wal, const tv_rec_gps_fix_t* fix)` | Appends a versioned IEEE CRC32-framed GPS fix and immediately calls `fsync(fd)`. |
+| `tv_rec_wal_recover` | `tv_rec_status_t tv_rec_wal_recover(const char* path, uint64_t gap_break_ms, tv_rec_wal_recovery_t* out_recovery)` | Idempotently recovers all confirmed frames, drops incomplete/corrupt tail bytes, and splits segments on OEM-kill timestamp gaps. |
+| `tv_rec_wal_recovery_free` | `void tv_rec_wal_recovery_free(tv_rec_wal_recovery_t* recovery)` | Frees recovered fix array and zeroes struct fields. |
+| `tv_rec_wal_close` | `tv_rec_status_t tv_rec_wal_close(tv_rec_wal_t* wal)` | Flushes (`fsync`), closes descriptor, and frees handle. |
+
+### Segment Anti-Cheat State Machine
+
+| Symbol | Signature | Semantics |
+| --- | --- | --- |
+| `tv_rec_classify_segments` | `tv_rec_status_t tv_rec_classify_segments(const tv_rec_gps_fix_t* fixes, size_t fix_count, tv_rec_elevation_fn elevation_fn, void* elevation_ctx, tv_rec_anticheat_result_t* out_result)` | Filters stationary/low-accuracy drift and classifies segments (`CLEAN`, `SUSPECTED_MOTORIZED`, `INTERPOLATED_GAP`, `BREAK_TELEPORT`, `UNVERIFIED_NO_TIMESTAMP`) using optional DEM callback. |
+| `tv_rec_anticheat_result_free` | `void tv_rec_anticheat_result_free(tv_rec_anticheat_result_t* result)` | Releases segment and drift arrays. |
+
+### Clean-Room FIT / GPX / TCX & Streaming ZIP Parsers
+
+| Symbol | Signature | Semantics |
+| --- | --- | --- |
+| `tv_rec_parse_fit_fd` / `tv_rec_parse_fit_bytes` | `tv_rec_status_t tv_rec_parse_fit_fd(int fd, tv_rec_parsed_track_t* out_track)` | Clean-room C++20 FIT parser via TOCTOU-safe `pread(fd)`: 12/14B headers, CRC16, Definition/Data/Compressed-Timestamp, Developer Data skip, semicircle lat/lon. |
+| `tv_rec_parse_gpx_fd` / `tv_rec_parse_gpx_bytes` | `tv_rec_status_t tv_rec_parse_gpx_fd(int fd, tv_rec_parsed_track_t* out_track)` | Streaming GPX parser extracting `<trkseg>` / `<trkpt>`, elevation, and ISO-8601 timestamps. |
+| `tv_rec_parse_tcx_fd` / `tv_rec_parse_tcx_bytes` | `tv_rec_status_t tv_rec_parse_tcx_fd(int fd, tv_rec_parsed_track_t* out_track)` | Streaming TCX parser extracting `<Track>` / `<Trackpoint>` positions and creator metadata. |
+| `tv_rec_stream_zip_fd` / `tv_rec_stream_zip_bytes` | `tv_rec_status_t tv_rec_stream_zip_fd(int fd, tv_rec_zip_entry_fn on_entry, void* user_ctx)` | Hardened streaming ZIP reader (`STORED` + clean-room RFC 1951 `DEFLATE`) enforcing `ratio <= 100:1`, `entry <= 64 MiB`, `entries <= 25000`, `total <= 2 GiB`, and rejecting `..`, leading `/`, `\`, and symlinks. |
+| `tv_rec_parsed_track_free` | `void tv_rec_parsed_track_free(tv_rec_parsed_track_t* track)` | Frees parsed point array and resets metadata. |
+
+### Spatial Cellset Codec & Geometric Circle Clipper
+
+| Symbol | Signature | Semantics |
+| --- | --- | --- |
+| `tv_rec_cellset_encode` | `tv_rec_status_t tv_rec_cellset_encode(const uint64_t* cell_ids, size_t count, tv_rec_buffer_t* out_encoded)` | Sorts, deduplicates, and encodes 64-bit spatial cell IDs as `[format_version=1][h3_major=4][varint(count)][delta-varints]`. |
+| `tv_rec_cellset_decode` | `tv_rec_status_t tv_rec_cellset_decode(const uint8_t* data, size_t len, uint8_t* out_h3_major, uint64_t** out_cell_ids, size_t* out_count)` | Verbatim cellset decoder preserving persisted IDs without recomputation (`N-1` contract). |
+| `tv_rec_cellset_free` | `void tv_rec_cellset_free(uint64_t* cell_ids)` | Frees decoded cell ID array. |
+| `tv_rec_clip_circles` | `tv_rec_status_t tv_rec_clip_circles(const tv_rec_gps_fix_t* points, size_t point_count, const tv_rec_circle_t* circles, size_t circle_count, const tv_rec_clip_config_t* config, tv_rec_clipped_track_t* out_clipped)` | Analytically clips polylines on every circle entry/exit (including mid-segment pass-through), splits into distinct segments, and applies deterministic seeded `50–150 m` extra boundary trim. |
+| `tv_rec_clipped_track_free` | `void tv_rec_clipped_track_free(tv_rec_clipped_track_t* clipped)` | Frees clipped track points and resets fields. |

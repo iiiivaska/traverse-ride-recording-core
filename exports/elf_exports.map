@@ -1,0 +1,8 @@
+TV_REC_CORE_1 {
+  global:
+    tv_rec_*;
+    JNI_OnLoad;
+    Java_com_traverse_*;
+  local:
+    *;
+};

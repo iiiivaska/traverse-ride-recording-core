@@ -1,0 +1,40 @@
+name: ride-recording-core Standalone CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  cmake-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure & Build Standalone
+        run: |
+          cmake -S . -B build -DTRAVERSE_UNIFIED_BUILD=OFF
+          cmake --build build
+      - name: Run Standalone Tests
+        run: ctest --test-dir build --output-on-failure
+      - name: Configure, Build & Test with ASan/UBSan
+        run: |
+          cmake -S . -B build-asan -DTRAVERSE_UNIFIED_BUILD=OFF -DTV_REC_ENABLE_ASAN=ON
+          cmake --build build-asan
+          ctest --test-dir build-asan --output-on-failure
+      - name: Run Coverage-Guided libFuzzer + ASan/UBSan Parser Fuzzing
+        run: |
+          CC=clang CXX=clang++ cmake -S . -B build-fuzz \
+            -DTRAVERSE_UNIFIED_BUILD=OFF \
+            -DTV_REC_ENABLE_ASAN=ON \
+            -DTV_REC_ENABLE_LIBFUZZER=ON
+          cmake --build build-fuzz --target fuzz_parsers_smoke
+          mkdir -p /tmp/tv-rec-fuzz-corpus
+          python3 -c "from pathlib import Path; Path('/tmp/tv-rec-fuzz-corpus/seed_gpx.bin').write_bytes(b'\x01' + Path('fixtures/synthetic_berlin_loop.gpx').read_bytes())"
+          ./build-fuzz/tests/fuzz_parsers_smoke /tmp/tv-rec-fuzz-corpus -max_total_time=15 -error_exitcode=1
+
+  swiftpm-macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run SwiftPM Tests
+        run: swift test

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="traverse-synthetic-generator" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata>
+    <name>Synthetic Berlin Tiergarten Loop</name>
+    <desc>Procedurally generated synthetic coordinates inside allowlisted test bbox</desc>
+  </metadata>
+  <trk>
+    <name>Synthetic Loop 01</name>
+    <trkseg>
+      <trkpt lat="52.51450" lon="13.35010"><ele>34.0</ele><time>2026-01-01T08:00:00Z</time></trkpt>
+      <trkpt lat="52.51520" lon="13.35500"><ele>34.5</ele><time>2026-01-01T08:01:00Z</time></trkpt>
+      <trkpt lat="52.51610" lon="13.36120"><ele>35.0</ele><time>2026-01-01T08:02:00Z</time></trkpt>
+      <trkpt lat="52.51490" lon="13.36540"><ele>34.2</ele><time>2026-01-01T08:03:00Z</time></trkpt>
+    </trkseg>
+  </trk>
+</gpx>
