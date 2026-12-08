@@ -2,6 +2,7 @@
 #include "tv_rec_core.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -179,13 +180,13 @@ bool segment_circle_forbidden_interval(
     const double qb = 2.0 * (p0 * dp - k2 * ad);
     const double qc = p0 * p0 - k2;
 
-    double splits[6];
-    int nsplits = 0;
+    std::array<double, 6> splits{};
+    size_t nsplits = 0u;
     splits[nsplits++] = 0.0;
     splits[nsplits++] = 1.0;
 
     auto add_split = [&](double t) noexcept {
-        if (std::isfinite(t) && t > kParamEps && t < 1.0 - kParamEps) {
+        if (nsplits < splits.size() && std::isfinite(t) && t > kParamEps && t < 1.0 - kParamEps) {
             splits[nsplits++] = t;
         }
     };
@@ -208,12 +209,20 @@ bool segment_circle_forbidden_interval(
         }
     }
 
-    std::sort(splits, splits + nsplits);
+    for (size_t i = 1u; i < nsplits; ++i) {
+        const double key = splits[i];
+        size_t j = i;
+        while (j > 0u && splits[j - 1u] > key) {
+            splits[j] = splits[j - 1u];
+            --j;
+        }
+        splits[j] = key;
+    }
 
     bool found = false;
     double lo = 1.0;
     double hi = 0.0;
-    for (int i = 0; i + 1 < nsplits; ++i) {
+    for (size_t i = 0u; i + 1u < nsplits; ++i) {
         const double s0 = splits[i];
         const double s1 = splits[i + 1];
         if (s1 - s0 <= kParamEps) {

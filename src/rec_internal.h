@@ -14,7 +14,8 @@
 namespace traverse::rec::detail {
 
 tv_rec_status_t classified_track_cells(const tv_rec_gps_fix_t* fixes, size_t count, int resolution,
-    bool confirmed_descent, uint64_t** cells, size_t* cell_count);
+    bool confirmed_descent, tv_rec_elevation_fn elevation_fn, void* elevation_ctx,
+    uint64_t** cells, size_t* cell_count);
 
 inline constexpr double kEarthRadiusMeters = 6371008.8;
 inline constexpr double kPi = 3.14159265358979323846;

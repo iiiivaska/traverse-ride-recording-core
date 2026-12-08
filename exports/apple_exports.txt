@@ -10,6 +10,7 @@ _tv_rec_cellset_free
 _tv_rec_classify_segments
 _tv_rec_clip_circles
 _tv_rec_clipped_track_free
+_tv_rec_grid_disk_k1
 _tv_rec_h3_pin_major
 _tv_rec_import_track_words_fd
 _tv_rec_lat_lng_to_cell
@@ -30,9 +31,11 @@ _tv_rec_parsed_track_free
 _tv_rec_stream_zip_bytes
 _tv_rec_stream_zip_fd
 _tv_rec_track_to_cells
+_tv_rec_track_to_cells_with_elevation
 _tv_rec_track_words_to_cells
 _tv_rec_wal_append_fix
 _tv_rec_wal_close
 _tv_rec_wal_open
 _tv_rec_wal_recover
 _tv_rec_wal_recovery_free
+_tv_rec_zstd_decompress

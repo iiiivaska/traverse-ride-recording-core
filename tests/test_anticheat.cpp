@@ -335,6 +335,171 @@ void test_duplicate_timestamp_cannot_bypass_teleport_detection() {
     tv_rec_anticheat_result_free(&res);
 }
 
+void test_dem_bridge_spike_does_not_mask_flat_motorized_track() {
+    // 58 km/h (~16.1 m/s) for 35 s (~564 m) on flat road (0%) with a 65 m riverbed/overpass DEM drop (-25 m)
+    // right in the middle of the track. Rolling 100-200 m DEM smoothing must ignore the noisy hex so
+    // the motorized run is NOT broken by a false descent.
+    auto pts = build_track(52.502, 13.350, 58.0, 35);
+    struct BridgeDem {
+        double origin_lat;
+        double spike_start_m;
+        double spike_end_m;
+        double spike_delta_m;
+    } dem{52.502, 240.0, 305.0, -25.0};
+
+    auto bridge_dem_fn = [](double lat, double /*lon*/, void* ctx, double* out_elev) -> int {
+        auto* d = static_cast<const BridgeDem*>(ctx);
+        const double dist_m = (lat - d->origin_lat) * kMetersPerDegLat;
+        double elev = 120.0;
+        if (dist_m >= d->spike_start_m && dist_m <= d->spike_end_m) {
+            elev += d->spike_delta_m;
+        }
+        *out_elev = elev;
+        return 1;
+    };
+
+    tv_rec_anticheat_result_t res{};
+    EXPECT_EQ(tv_rec_classify_segments(pts.data(), pts.size(), bridge_dem_fn, &dem, &res), TV_REC_OK);
+    EXPECT_EQ(res.suspected_motorized_count, 1u);
+    EXPECT_EQ(res.segment_count, 1u);
+    if (res.segment_count == 1u) {
+        EXPECT_EQ(res.segments[0].classification, TV_REC_SEG_SUSPECTED_MOTORIZED);
+        EXPECT_TRUE(std::fabs(res.segments[0].avg_grade_pct) < 1.0);
+    }
+    tv_rec_anticheat_result_free(&res);
+}
+
+void test_dem_noisy_hex_on_real_sustained_descent_stays_clean() {
+    // Real > 200 m descent (-6% over 564 m at 58 km/h) with a +25 m noisy H3 hex (bridge/canopy artifact)
+    // in the middle, PLUS quantized H3 Res 10 step plateaus (~100 m steps). Both must stay CLEAN.
+    {
+        auto pts = build_track(52.502, 13.350, 58.0, 35);
+        struct NoisyDescentDem {
+            double origin_lat;
+        } dem{52.502};
+
+        auto noisy_descent_fn = [](double lat, double /*lon*/, void* ctx, double* out_elev) -> int {
+            auto* d = static_cast<const NoisyDescentDem*>(ctx);
+            const double dist_m = (lat - d->origin_lat) * kMetersPerDegLat;
+            double elev = 300.0 - dist_m * 0.06;
+            if (dist_m >= 230.0 && dist_m <= 295.0) {
+                elev += 25.0; // Single noisy H3 hex spike
+            }
+            *out_elev = elev;
+            return 1;
+        };
+
+        tv_rec_anticheat_result_t res{};
+        EXPECT_EQ(tv_rec_classify_segments(pts.data(), pts.size(), noisy_descent_fn, &dem, &res),
+                  TV_REC_OK);
+        EXPECT_EQ(res.suspected_motorized_count, 0u);
+        EXPECT_TRUE(res.segment_count >= 1u);
+        for (size_t i = 0; i < res.segment_count; ++i) {
+            EXPECT_EQ(res.segments[i].classification, TV_REC_SEG_CLEAN);
+            EXPECT_TRUE(res.segments[i].avg_grade_pct < -3.0);
+        }
+        tv_rec_anticheat_result_free(&res);
+    }
+
+    // Quantized H3 Res 10 staircase (~100 m flat cells stepping down by -6.5 m each)
+    {
+        auto pts = build_track(52.502, 13.350, 58.0, 35);
+        struct StairDem {
+            double origin_lat;
+        } dem{52.502};
+
+        auto stair_dem_fn = [](double lat, double /*lon*/, void* ctx, double* out_elev) -> int {
+            auto* d = static_cast<const StairDem*>(ctx);
+            const double dist_m = (lat - d->origin_lat) * kMetersPerDegLat;
+            const double step_idx = std::floor(dist_m / 100.0);
+            *out_elev = 300.0 - step_idx * 6.5;
+            return 1;
+        };
+
+        tv_rec_anticheat_result_t res{};
+        EXPECT_EQ(tv_rec_classify_segments(pts.data(), pts.size(), stair_dem_fn, &dem, &res),
+                  TV_REC_OK);
+        EXPECT_EQ(res.suspected_motorized_count, 0u);
+        for (size_t i = 0; i < res.segment_count; ++i) {
+            EXPECT_EQ(res.segments[i].classification, TV_REC_SEG_CLEAN);
+        }
+        tv_rec_anticheat_result_free(&res);
+    }
+}
+
+void test_dem_short_track_missing_nodata_and_zero_distance_safe() {
+    // 1. Short track (< 100 m): 45 m at 32 km/h on -5% slope
+    {
+        auto pts = build_track(52.502, 13.350, 32.4, 5); // ~45 m total
+        SlopeDemCtx dem{52.502, -5.0};
+        tv_rec_anticheat_result_t res{};
+        EXPECT_EQ(tv_rec_classify_segments(pts.data(), pts.size(), &linear_slope_dem, &dem, &res),
+                  TV_REC_OK);
+        EXPECT_EQ(res.suspected_motorized_count, 0u);
+        EXPECT_EQ(res.segment_count, 1u);
+        if (res.segment_count == 1u) {
+            EXPECT_EQ(res.segments[0].classification, TV_REC_SEG_CLEAN);
+            EXPECT_TRUE(std::isfinite(res.segments[0].avg_grade_pct));
+            EXPECT_TRUE(res.segments[0].avg_grade_pct < -4.0 && res.segments[0].avg_grade_pct > -6.0);
+        }
+        tv_rec_anticheat_result_free(&res);
+    }
+
+    // 2. Partial DEM no-data (every 2nd hex returns 0 or NaN) on -6% descent
+    {
+        auto pts = build_track(52.502, 13.350, 58.0, 35);
+        struct SparseDem {
+            double origin_lat;
+            int call_idx;
+        } dem{52.502, 0};
+
+        auto sparse_dem_fn = [](double lat, double /*lon*/, void* ctx, double* out_elev) -> int {
+            auto* d = static_cast<SparseDem*>(ctx);
+            const int c = d->call_idx++;
+            if (c % 3 == 1) {
+                return 0; // DEM no-data
+            }
+            if (c % 3 == 2) {
+                *out_elev = NAN;
+                return 1; // Non-finite DEM value
+            }
+            const double dist_m = (lat - d->origin_lat) * kMetersPerDegLat;
+            *out_elev = 300.0 - dist_m * 0.06;
+            return 1;
+        };
+
+        tv_rec_anticheat_result_t res{};
+        EXPECT_EQ(tv_rec_classify_segments(pts.data(), pts.size(), sparse_dem_fn, &dem, &res),
+                  TV_REC_OK);
+        EXPECT_EQ(res.suspected_motorized_count, 0u);
+        for (size_t i = 0; i < res.segment_count; ++i) {
+            EXPECT_TRUE(std::isfinite(res.segments[i].avg_grade_pct));
+        }
+        tv_rec_anticheat_result_free(&res);
+    }
+
+    // 3. All DEM missing + zero-distance points (must not divide by zero or produce NaN)
+    {
+        tv_rec_gps_fix_t pts[3]{};
+        for (int i = 0; i < 3; ++i) {
+            pts[i].timestamp_ms = 1767254400000LL + static_cast<int64_t>(i) * 1000LL;
+            pts[i].lat_deg = 52.502;
+            pts[i].lon_deg = 13.350;
+            pts[i].horizontal_accuracy_m = 4.0f;
+            pts[i].speed_mps = 5.0f; // Bypass stationary cluster filter to test 0 m distance edge
+        }
+        auto all_missing_fn = [](double, double, void*, double*) -> int { return 0; };
+        tv_rec_anticheat_result_t res{};
+        EXPECT_EQ(tv_rec_classify_segments(pts, 3u, all_missing_fn, nullptr, &res), TV_REC_OK);
+        EXPECT_EQ(res.segment_count, 1u);
+        if (res.segment_count == 1u) {
+            EXPECT_TRUE(std::isfinite(res.segments[0].avg_grade_pct));
+            EXPECT_EQ(res.segments[0].avg_grade_pct, 0.0);
+        }
+        tv_rec_anticheat_result_free(&res);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -348,6 +513,9 @@ int main() {
     test_timeless_track_preserves_distance_and_marks_unverified();
     test_long_motorized_track_linear_complexity();
     test_duplicate_timestamp_cannot_bypass_teleport_detection();
+    test_dem_bridge_spike_does_not_mask_flat_motorized_track();
+    test_dem_noisy_hex_on_real_sustained_descent_stays_clean();
+    test_dem_short_track_missing_nodata_and_zero_distance_safe();
 
     if (g_failures != 0) {
         std::fprintf(stderr, "test_anticheat: %d failure(s)\n", g_failures);

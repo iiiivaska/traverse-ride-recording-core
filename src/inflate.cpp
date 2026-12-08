@@ -137,7 +137,8 @@ struct HuffmanTree {
             code |= static_cast<int>(bit);
             const int cnt = count[bits];
             if (code - cnt < first) {
-                out_sym = symbols[static_cast<size_t>(index + (code - first))];
+                const size_t sym_idx = static_cast<size_t>(index) + static_cast<size_t>(code - first);
+                out_sym = symbols[sym_idx];
                 return true;
             }
             index += cnt;

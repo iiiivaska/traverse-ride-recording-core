@@ -105,7 +105,8 @@ tv_rec_status_t tv_rec_track_words_to_cells(const int64_t* words, size_t n, int 
                 std::bit_cast<float>(static_cast<uint32_t>(p[3])), std::bit_cast<float>(static_cast<uint32_t>(p[4])),
                 std::bit_cast<float>(static_cast<uint32_t>(p[5])), static_cast<uint32_t>(p[6]), static_cast<uint32_t>(p[7])});
         }
-        return traverse::rec::detail::classified_track_cells(fixes.data(), fixes.size(), res, confirmed_descent == 1, cells, count);
+        return traverse::rec::detail::classified_track_cells(
+            fixes.data(), fixes.size(), res, confirmed_descent == 1, nullptr, nullptr, cells, count);
     } catch (const std::bad_alloc&) {
         return TV_REC_ERR_OUT_OF_MEMORY;
     }

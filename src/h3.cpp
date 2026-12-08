@@ -26,6 +26,20 @@ tv_rec_status_t tv_rec_cell_to_parent(uint64_t cell, int res, uint64_t* parent) 
     return cellToParent(cell, res, parent) == E_SUCCESS ? TV_REC_OK : TV_REC_ERR_INVALID_ARG;
 }
 
+tv_rec_status_t tv_rec_grid_disk_k1(uint64_t origin_cell, uint64_t* out_cells,
+                                    size_t out_capacity, size_t* out_count) {
+    if (!out_cells || !out_count || out_capacity < 7u || !isValidCell(origin_cell))
+        return TV_REC_ERR_INVALID_ARG;
+    H3Index ring[7]{};
+    if (gridDisk(origin_cell, 1, ring) != E_SUCCESS) return TV_REC_ERR_INVALID_ARG;
+    size_t written = 0u;
+    for (H3Index h : ring) {
+        if (h != 0u) out_cells[written++] = h;
+    }
+    *out_count = written;
+    return TV_REC_OK;
+}
+
 namespace {
 
 struct CellPoint {
@@ -68,13 +82,16 @@ tv_rec_status_t append_path(const CellPoint& a, const CellPoint& b, int res,
 }
 
 tv_rec_status_t traverse::rec::detail::classified_track_cells(const tv_rec_gps_fix_t* fixes, size_t count,
-    int res, bool confirmed_descent, uint64_t** output, size_t* size) {
+    int res, bool confirmed_descent, tv_rec_elevation_fn elevation_fn, void* elevation_ctx,
+    uint64_t** output, size_t* size) {
     if (!output || !size) return TV_REC_ERR_INVALID_ARG;
     *output = nullptr;
     *size = 0;
-    if (!fixes || res < 0 || res > 15) return TV_REC_ERR_INVALID_ARG;
+    if (res < 0 || res > 15) return TV_REC_ERR_INVALID_ARG;
+    if (!fixes) return TV_REC_ERR_INVALID_ARG;
+    if (count == 0u) return TV_REC_OK;
     tv_rec_anticheat_result_t result{};
-    const auto status = tv_rec_classify_segments(fixes, count, nullptr, nullptr, &result);
+    const auto status = tv_rec_classify_segments(fixes, count, elevation_fn, elevation_ctx, &result);
     if (status != TV_REC_OK) return status;
     std::unique_ptr<tv_rec_anticheat_result_t, decltype(&tv_rec_anticheat_result_free)>
         cleanup(&result, tv_rec_anticheat_result_free);
@@ -117,5 +134,20 @@ tv_rec_status_t traverse::rec::detail::classified_track_cells(const tv_rec_gps_f
 
 tv_rec_status_t tv_rec_track_to_cells(const tv_rec_gps_fix_t* fixes, size_t count, int res,
                                       uint64_t** output, size_t* size) {
-    return traverse::rec::detail::classified_track_cells(fixes, count, res, false, output, size);
+    return traverse::rec::detail::classified_track_cells(
+        fixes, count, res, false, nullptr, nullptr, output, size);
+}
+
+tv_rec_status_t tv_rec_track_to_cells_with_elevation(
+    const tv_rec_gps_fix_t* fixes,
+    size_t count,
+    int res,
+    int confirmed_descent,
+    tv_rec_elevation_fn elevation_fn,
+    void* elevation_ctx,
+    uint64_t** output,
+    size_t* size
+) {
+    return traverse::rec::detail::classified_track_cells(
+        fixes, count, res, confirmed_descent == 1, elevation_fn, elevation_ctx, output, size);
 }

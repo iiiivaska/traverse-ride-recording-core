@@ -593,7 +593,9 @@ bool parse_double_strict(std::string_view sv, double& out) noexcept {
 
 std::string_view strip_xml_prefix(std::string_view name) noexcept {
     const size_t colon = name.rfind(':');
-    return (colon == std::string_view::npos) ? name : name.substr(colon + 1u);
+    return (colon == std::string_view::npos)
+               ? name
+               : std::string_view(name.data() + colon + 1u, name.size() - (colon + 1u));
 }
 
 bool eq_ignore_case(std::string_view a, std::string_view b) noexcept {
@@ -627,7 +629,8 @@ bool find_xml_attr(std::string_view tag_body, std::string_view attr_name, std::s
         while (i < n && tag_body[i] != '=' && !std::isspace(static_cast<unsigned char>(tag_body[i]))) {
             ++i;
         }
-        const std::string_view key = strip_xml_prefix(tag_body.substr(key_start, i - key_start));
+        const std::string_view key =
+            strip_xml_prefix(std::string_view(tag_body.data() + key_start, i - key_start));
         while (i < n && std::isspace(static_cast<unsigned char>(tag_body[i]))) {
             ++i;
         }
@@ -649,7 +652,7 @@ bool find_xml_attr(std::string_view tag_body, std::string_view attr_name, std::s
         if (i >= n) {
             return false;
         }
-        const std::string_view val = tag_body.substr(val_start, i - val_start);
+        const std::string_view val(tag_body.data() + val_start, i - val_start);
         ++i;
         if (eq_ignore_case(key, attr_name)) {
             out_val = val;
@@ -1114,7 +1117,7 @@ bool is_safe_zip_entry_path(std::string_view path) noexcept {
     while (start < path.size()) {
         const size_t slash = path.find('/', start);
         const size_t end = (slash == std::string_view::npos) ? path.size() : slash;
-        const std::string_view seg = path.substr(start, end - start);
+        const std::string_view seg(path.data() + start, end - start);
         if (seg == "..") {
             return false;
         }

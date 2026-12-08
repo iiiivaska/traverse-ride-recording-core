@@ -4,8 +4,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <atomic>
+#include <exception>
 #include <fstream>
 #include <string>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -239,25 +242,105 @@ void test_wal_rejects_second_concurrent_writer() {
     ::unlink(path.c_str());
 }
 
+void test_wal_concurrent_threads_and_lock_contention() {
+    // 1. Concurrent isolated WAL writers + readers across 4 threads (TSan target)
+    std::atomic<bool> failed{false};
+    std::vector<std::thread> workers;
+    workers.reserve(4u);
+    for (int t = 0; t < 4; ++t) {
+        workers.emplace_back([&, t]() {
+            const std::string path = make_temp_wal_path(("_mt_" + std::to_string(t) + ".wal").c_str());
+            for (int iter = 0; iter < 5; ++iter) {
+                ::unlink(path.c_str());
+                tv_rec_wal_t* wal = nullptr;
+                if (tv_rec_wal_open(path.c_str(), &wal) != TV_REC_OK || wal == nullptr) {
+                    failed.store(true);
+                    break;
+                }
+                for (int i = 0; i < 4; ++i) {
+                    const auto f = make_fix(1767254400000LL + static_cast<int64_t>(i) * 1000LL,
+                                            52.5145 + static_cast<double>(t) * 0.001,
+                                            13.3501 + static_cast<double>(i) * 0.0001);
+                    if (tv_rec_wal_append_fix(wal, &f) != TV_REC_OK) {
+                        failed.store(true);
+                    }
+                }
+                if (tv_rec_wal_close(wal) != TV_REC_OK) {
+                    failed.store(true);
+                }
+                tv_rec_wal_recovery_t rec{};
+                if (tv_rec_wal_recover(path.c_str(), 30000, &rec) != TV_REC_OK || rec.fix_count != 4u) {
+                    failed.store(true);
+                }
+                tv_rec_wal_recovery_free(&rec);
+            }
+            ::unlink(path.c_str());
+        });
+    }
+    for (auto& w : workers) {
+        w.join();
+    }
+    EXPECT_TRUE(!failed.load());
+
+    // 2. Concurrent exclusive-writer lock contention on a single shared WAL inode
+    const std::string shared_path = make_temp_wal_path("_shared_race.wal");
+    std::atomic<int> winners{0};
+    std::atomic<int> rejected{0};
+    std::vector<std::thread> racers;
+    racers.reserve(4u);
+    for (int t = 0; t < 4; ++t) {
+        racers.emplace_back([&]() {
+            tv_rec_wal_t* wal = nullptr;
+            const tv_rec_status_t st = tv_rec_wal_open(shared_path.c_str(), &wal);
+            if (st == TV_REC_OK && wal != nullptr) {
+                winners.fetch_add(1);
+                const auto f = make_fix(1767254400000LL, 52.5145, 13.3501);
+                if (tv_rec_wal_append_fix(wal, &f) != TV_REC_OK) {
+                    failed.store(true);
+                }
+                if (tv_rec_wal_close(wal) != TV_REC_OK) {
+                    failed.store(true);
+                }
+            } else if (st == TV_REC_ERR_IO && wal == nullptr) {
+                rejected.fetch_add(1);
+            } else {
+                failed.store(true);
+            }
+        });
+    }
+    for (auto& r : racers) {
+        r.join();
+    }
+    EXPECT_TRUE(!failed.load());
+    EXPECT_TRUE(winners.load() >= 1 && winners.load() + rejected.load() == 4);
+    ::unlink(shared_path.c_str());
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
-    test_wal_roundtrip_and_idempotent_recovery();
-    test_wal_hypothesis1_corrupt_tail_truncation();
-    test_wal_oem_kill_gap_creates_new_segment();
-    test_wal_unsupported_version_rejected();
-    test_wal_rejects_second_concurrent_writer();
-    if (argc > 1) {
-        test_wal_v1_golden_fixture(argv[1]);
-    } else {
-        std::fprintf(stderr, "FAIL: missing wal_v1_golden.bin path argument\n");
-        ++g_failures;
-    }
+    try {
+        test_wal_roundtrip_and_idempotent_recovery();
+        test_wal_hypothesis1_corrupt_tail_truncation();
+        test_wal_oem_kill_gap_creates_new_segment();
+        test_wal_unsupported_version_rejected();
+        test_wal_rejects_second_concurrent_writer();
+        test_wal_concurrent_threads_and_lock_contention();
+        if (argc > 1) {
+            test_wal_v1_golden_fixture(argv[1]);
+        } else {
+            std::fprintf(stderr, "FAIL: missing wal_v1_golden.bin path argument\n");
+            ++g_failures;
+        }
 
-    if (g_failures != 0) {
-        std::fprintf(stderr, "test_wal: %d failure(s)\n", g_failures);
+        if (g_failures != 0) {
+            std::fprintf(stderr, "test_wal: %d failure(s)\n", g_failures);
+            return EXIT_FAILURE;
+        }
+        std::printf("test_wal: PASS\n");
+        return EXIT_SUCCESS;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "FAIL: uncaught exception: %s\n", e.what());
         return EXIT_FAILURE;
     }
-    std::printf("test_wal: PASS\n");
-    return EXIT_SUCCESS;
 }

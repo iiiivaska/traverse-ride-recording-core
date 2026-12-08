@@ -12,6 +12,7 @@ TV_REC_CORE_1 {
     tv_rec_classify_segments;
     tv_rec_clip_circles;
     tv_rec_clipped_track_free;
+    tv_rec_grid_disk_k1;
     tv_rec_h3_pin_major;
     tv_rec_import_track_words_fd;
     tv_rec_lat_lng_to_cell;
@@ -32,12 +33,14 @@ TV_REC_CORE_1 {
     tv_rec_stream_zip_bytes;
     tv_rec_stream_zip_fd;
     tv_rec_track_to_cells;
+    tv_rec_track_to_cells_with_elevation;
     tv_rec_track_words_to_cells;
     tv_rec_wal_append_fix;
     tv_rec_wal_close;
     tv_rec_wal_open;
     tv_rec_wal_recover;
     tv_rec_wal_recovery_free;
+    tv_rec_zstd_decompress;
     JNI_OnLoad;
     Java_com_traverse_*;
   local:

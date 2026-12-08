@@ -1,3 +1,4 @@
+import CRideRecordingCore
 import Foundation
 import XCTest
 @testable import RideRecordingCore
@@ -148,5 +149,42 @@ final class RideRecordingCoreTests: XCTestCase {
         XCTAssertEqual(clipped.points.count, 4)
         XCTAssertGreaterThanOrEqual(clipped.appliedTrimMeters, 50.0)
         XCTAssertLessThanOrEqual(clipped.appliedTrimMeters, 150.0)
+    }
+
+    func testZstdDecompressGridDiskK1AndTrackCellsWithElevationLinkInSwiftPM() throws {
+        // Real `zstd -1 --check` frame of 5000 copies of 'A' (exercises Huffman/FSE + XXH64)
+        let rleZstd: [UInt8] = [
+            0x28, 0xB5, 0x2F, 0xFD, 0x04, 0x48, 0x4D, 0x00, 0x00, 0x10, 0x41,
+            0x41, 0x01, 0x00, 0x83, 0xD3, 0x03, 0x2C, 0xD0, 0xB3, 0x14, 0xAE
+        ]
+        var decoded = tv_rec_buffer_t()
+        let zstStatus = rleZstd.withUnsafeBufferPointer { buf in
+            tv_rec_zstd_decompress(buf.baseAddress, buf.count, 8192, &decoded)
+        }
+        defer { tv_rec_buffer_free(&decoded) }
+        XCTAssertEqual(zstStatus, TV_REC_OK)
+        XCTAssertEqual(decoded.len, 5000)
+        XCTAssertEqual(decoded.data?[0], UInt8(ascii: "A"))
+        XCTAssertEqual(decoded.data?[4999], UInt8(ascii: "A"))
+
+        var origin: UInt64 = 0
+        XCTAssertEqual(tv_rec_lat_lng_to_cell(55.7539, 37.6208, 10, &origin), TV_REC_OK)
+        var disk = [UInt64](repeating: 0, count: 7)
+        var diskCount: Int = 0
+        let diskStatus = disk.withUnsafeMutableBufferPointer { buf in
+            tv_rec_grid_disk_k1(origin, buf.baseAddress, 7, &diskCount)
+        }
+        XCTAssertEqual(diskStatus, TV_REC_OK)
+        XCTAssertEqual(diskCount, 7)
+        XCTAssertTrue(disk.prefix(diskCount).contains(origin))
+
+        var outCells: UnsafeMutablePointer<UInt64>?
+        var outCount: Int = 0
+        XCTAssertEqual(
+            tv_rec_track_to_cells_with_elevation(nil, 0, 10, 0, nil, nil, &outCells, &outCount),
+            TV_REC_ERR_INVALID_ARG
+        )
+        XCTAssertNil(outCells)
+        XCTAssertEqual(outCount, 0)
     }
 }

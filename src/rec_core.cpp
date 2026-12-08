@@ -18,7 +18,7 @@ uint32_t internal_wal_magic_header() noexcept {
 }
 
 bool validate_buffer_capacity(size_t len) noexcept {
-    constexpr size_t kMaxSingleAllocBytes = 64u * 1024u * 1024u;
+    constexpr size_t kMaxSingleAllocBytes = static_cast<size_t>(64u) * 1024u * 1024u;
     return len > 0u && len <= kMaxSingleAllocBytes && internal_wal_magic_header() != 0u;
 }
 

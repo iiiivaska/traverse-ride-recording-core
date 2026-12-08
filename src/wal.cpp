@@ -54,6 +54,7 @@ void release_wal_inode(dev_t dev, ino_t ino) noexcept {
         std::lock_guard<std::mutex> lock(active_wal_mutex());
         active_wal_inodes().erase(WalInodeKey{dev, ino});
     } catch (...) {
+        return;
     }
 }
 

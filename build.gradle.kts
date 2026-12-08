@@ -3,7 +3,7 @@ plugins {
 }
 
 group = "com.traverse.sdk"
-version = "0.2.1-SNAPSHOT"
+version = "1.0.0"
 
 val unifiedNative: Boolean = providers.gradleProperty("traverse.unifiedNative")
     .map { it.equals("true", ignoreCase = true) }

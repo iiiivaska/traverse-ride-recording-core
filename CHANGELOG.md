@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0 — 2026-12-09
+
+- Added clean-room bounded RFC 8878 Zstandard frame decompressor (`tv_rec_zstd_decompress`, `src/zstd_decode.cpp`) with XXH64 content checksum verification and `<= 64 MiB` output cap.
+- Added `tv_rec_grid_disk_k1` and `tv_rec_track_to_cells_with_elevation` (supporting explicit `confirmed_descent` opt-in restoration) to the C11 public ABI.
+- Hardened DEM-aware segment anti-cheat (`src/anticheat.cpp`) with a 200 m symmetric rolling median filter (rejecting single-cell DEM/bridge spikes) and a 150 m rolling distance window for slope estimation split cleanly at teleport breaks.
+- Hid all 230 vendored Uber H3 4.2.1 internal symbols in SwiftPM builds via `#pragma GCC visibility push(hidden)` wrapper translation units (`src/h3_spm_core.c`, `src/h3_spm_vertex.c`) without `.unsafeFlags`, matching CMake `-fvisibility=hidden` symbol hygiene.
+- Added standalone CMake sanitizer toggles (`TV_REC_ENABLE_ASAN`, `TV_REC_ENABLE_TSAN`, `TV_REC_ENABLE_LIBFUZZER`) and achieved clean `.clang-tidy`, ASan/UBSan/LSan/TSan, and parser seed-corpus replay verification.
+
 ## 0.2.1
 
 - Vendored the Uber H3 4.2.1 C core with `-fvisibility=hidden`. Four C11 functions expose coordinate conversion, parent lookup and track-to-cells extraction.

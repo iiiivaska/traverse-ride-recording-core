@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <fcntl.h>
 #include <string>
 #include <unistd.h>
@@ -421,7 +422,7 @@ void test_gzip_activities_in_zip() {
     const std::string tcx = "<TrainingCenterDatabase><Activities><Activity Sport='Biking'><Lap><Track>"
         "<Trackpoint><Position><LatitudeDegrees>52.51</LatitudeDegrees><LongitudeDegrees>13.35</LongitudeDegrees>"
         "</Position></Trackpoint></Track></Lap></Activity></Activities></TrainingCenterDatabase>";
-    const auto mid = gpx.begin() + gpx.size() / 2;
+    const auto mid = gpx.begin() + static_cast<std::ptrdiff_t>(gpx.size() / 2u);
     auto multi = gzip_stored_member({gpx.begin(), mid});
     const auto tail = gzip_stored_member({mid, gpx.end()});
     multi.insert(multi.end(), tail.begin(), tail.end());
@@ -756,20 +757,25 @@ void test_zip_streaming_and_hypothesis2_security() {
 } // namespace
 
 int main(int argc, char** argv) {
-    test_fit_parser_clean_room();
-    if (argc > 1) {
-        test_gpx_and_tcx_parsers(argv[1]);
-    } else {
-        std::fprintf(stderr, "FAIL: missing synthetic_berlin_loop.gpx argument\n");
-        ++g_failures;
-    }
-    test_gzip_activities_in_zip();
-    test_zip_streaming_and_hypothesis2_security();
+    try {
+        test_fit_parser_clean_room();
+        if (argc > 1) {
+            test_gpx_and_tcx_parsers(argv[1]);
+        } else {
+            std::fprintf(stderr, "FAIL: missing synthetic_berlin_loop.gpx argument\n");
+            ++g_failures;
+        }
+        test_gzip_activities_in_zip();
+        test_zip_streaming_and_hypothesis2_security();
 
-    if (g_failures != 0) {
-        std::fprintf(stderr, "test_parsers: %d failure(s)\n", g_failures);
+        if (g_failures != 0) {
+            std::fprintf(stderr, "test_parsers: %d failure(s)\n", g_failures);
+            return EXIT_FAILURE;
+        }
+        std::printf("test_parsers: PASS\n");
+        return EXIT_SUCCESS;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "FAIL: uncaught exception: %s\n", e.what());
         return EXIT_FAILURE;
     }
-    std::printf("test_parsers: PASS\n");
-    return EXIT_SUCCESS;
 }

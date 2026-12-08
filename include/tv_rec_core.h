@@ -14,11 +14,11 @@ extern "C" {
 #define TV_REC_WAL_FORMAT_VERSION_V1 1u
 #define TV_REC_CELLSET_FORMAT_VERSION_V1 1u
 
-#define TV_REC_ZIP_MAX_COMPRESSION_RATIO 100u
-#define TV_REC_ZIP_MAX_ENTRY_BYTES (64u * 1024u * 1024u)
+#define TV_REC_ZIP_MAX_COMPRESSION_RATIO 100ull
+#define TV_REC_ZIP_MAX_ENTRY_BYTES (64ull * 1024ull * 1024ull)
 #define TV_REC_ZIP_MAX_ENTRIES 25000u
 #define TV_REC_ZIP_MAX_TOTAL_BYTES (2ull * 1024ull * 1024ull * 1024ull)
-#define TV_REC_PARSER_MAX_FILE_BYTES (32u * 1024u * 1024u)
+#define TV_REC_PARSER_MAX_FILE_BYTES (32ull * 1024ull * 1024ull)
 
 #if defined(_WIN32) || defined(__CYGWIN__)
 #  define TV_REC_API __declspec(dllexport)
@@ -166,9 +166,32 @@ TV_REC_API tv_rec_status_t tv_rec_classify_segments(
 TV_REC_API tv_rec_status_t tv_rec_lat_lng_to_cell(double lat_deg, double lon_deg, int resolution, uint64_t* out_cell);
 TV_REC_API tv_rec_status_t tv_rec_cell_to_lat_lng(uint64_t cell, double* out_lat_deg, double* out_lon_deg);
 TV_REC_API tv_rec_status_t tv_rec_cell_to_parent(uint64_t cell, int parent_res, uint64_t* out_parent);
+TV_REC_API tv_rec_status_t tv_rec_grid_disk_k1(uint64_t origin_cell, uint64_t* out_cells,
+                                               size_t out_capacity, size_t* out_count);
 /* The sorted unique output belongs to the caller. Release with tv_rec_cellset_free. */
 TV_REC_API tv_rec_status_t tv_rec_track_to_cells(const tv_rec_gps_fix_t* fixes, size_t fix_count,
                                                 int resolution, uint64_t** out_cells, size_t* out_count);
+/* Classifies track fixes with optional DEM elevation callback and returns sorted unique H3 cells.
+ * confirmed_descent=1 additionally restores TV_REC_SEG_SUSPECTED_MOTORIZED segments.
+ * Release output array with tv_rec_cellset_free. */
+TV_REC_API tv_rec_status_t tv_rec_track_to_cells_with_elevation(
+    const tv_rec_gps_fix_t* fixes,
+    size_t fix_count,
+    int resolution,
+    int confirmed_descent,
+    tv_rec_elevation_fn elevation_fn,
+    void* elevation_ctx,
+    uint64_t** out_cells,
+    size_t* out_count
+);
+/* Bounded RFC 8878 Zstandard decompressor (verifies content checksum if present).
+ * Release output buffer with tv_rec_buffer_free. */
+TV_REC_API tv_rec_status_t tv_rec_zstd_decompress(
+    const uint8_t* src,
+    size_t src_len,
+    size_t max_out_bytes,
+    tv_rec_buffer_t* out_buf
+);
 
 /* Releases memory inside tv_rec_anticheat_result_t and resets all fields to zero. */
 TV_REC_API void tv_rec_anticheat_result_free(tv_rec_anticheat_result_t* result);

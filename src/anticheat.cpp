@@ -23,6 +23,10 @@ constexpr double kTeleportMaxSpeedKmh = 90.0;       // > 90 km/h breaks segment
 constexpr double kTeleportMaxJumpM = 300.0;         // > 300 m breaks segment
 constexpr double kInterpMinGapSec = 5.0;
 constexpr double kInterpMaxSpeedKmh = 45.0;
+constexpr double kDemSmoothHalfWindowM = 100.0; // 200 m symmetric rolling median rejects single-hex DEM/bridge spikes
+constexpr double kDemGradeWindowM = 150.0;      // 150 m rolling distance window (100-200 m) for descent grade
+constexpr double kDemMinSpanM = 1.0;
+constexpr size_t kDemMaxWindowSamples = 128u;
 
 struct ClassifiedEdge {
     size_t from_idx;
@@ -36,26 +40,175 @@ struct ClassifiedEdge {
     uint8_t needs_interpolation;
 };
 
-double query_dem_grade_pct(
-    const tv_rec_gps_fix_t& a,
-    const tv_rec_gps_fix_t& b,
-    double dist_m,
+// Computes smoothed DEM grade (%) for each edge in a contiguous accepted run [run_start, run_end).
+// Uses a 200 m symmetric rolling median over cumulative track distance to reject single-hex DEM
+// artifacts (bridges/overpasses), followed by a 150 m rolling distance window for slope estimation.
+// Sub-runs are split at teleport jumps so unrelated locations never bleed across a break.
+std::vector<double> compute_smoothed_dem_grades(
+    const tv_rec_gps_fix_t* fixes,
+    const std::vector<size_t>& accepted,
+    size_t run_start,
+    size_t run_end,
     tv_rec_elevation_fn elevation_fn,
     void* elevation_ctx
-) noexcept {
-    if (elevation_fn == nullptr || dist_m < 1.0) {
-        return 0.0;
+) {
+    const size_t n = (run_end > run_start) ? (run_end - run_start) : 0u;
+    if (n <= 1u) {
+        return {};
     }
-    double elev_a = 0.0;
-    double elev_b = 0.0;
-    if (elevation_fn(a.lat_deg, a.lon_deg, elevation_ctx, &elev_a) == 0 ||
-        elevation_fn(b.lat_deg, b.lon_deg, elevation_ctx, &elev_b) == 0) {
-        return 0.0;
+    const size_t edge_count = n - 1u;
+    std::vector<double> edge_grades(edge_count, 0.0);
+    if (elevation_fn == nullptr) {
+        return edge_grades;
     }
-    if (!std::isfinite(elev_a) || !std::isfinite(elev_b)) {
-        return 0.0;
+
+    std::vector<double> edge_dist(edge_count, 0.0);
+    std::vector<uint8_t> edge_breaks(edge_count, 0u);
+    for (size_t e = 0u; e < edge_count; ++e) {
+        const auto& a = fixes[accepted[run_start + e]];
+        const auto& b = fixes[accepted[run_start + e + 1u]];
+        const double d = haversine_distance_m(a.lat_deg, a.lon_deg, b.lat_deg, b.lon_deg);
+        edge_dist[e] = d;
+        if (d > kTeleportMaxJumpM) {
+            edge_breaks[e] = 1u;
+        } else if (a.timestamp_ms != 0LL && b.timestamp_ms != 0LL && b.timestamp_ms > a.timestamp_ms) {
+            const uint64_t dt_u64 =
+                static_cast<uint64_t>(b.timestamp_ms) - static_cast<uint64_t>(a.timestamp_ms);
+            const double dt_s = static_cast<double>(dt_u64) / 1000.0;
+            const double speed_kmh = (dt_s > 0.0) ? ((d / dt_s) * 3.6) : 0.0;
+            if (speed_kmh > kTeleportMaxSpeedKmh) {
+                edge_breaks[e] = 1u;
+            }
+        }
     }
-    return ((elev_b - elev_a) / dist_m) * 100.0;
+
+    std::vector<double> raw_elev(n, 0.0);
+    std::vector<uint8_t> has_elev(n, 0u);
+    for (size_t i = 0u; i < n; ++i) {
+        const auto& f = fixes[accepted[run_start + i]];
+        double elev = 0.0;
+        if (elevation_fn(f.lat_deg, f.lon_deg, elevation_ctx, &elev) != 0 && std::isfinite(elev)) {
+            raw_elev[i] = elev;
+            has_elev[i] = 1u;
+        }
+    }
+
+    std::vector<double> cum_dist(n, 0.0);
+    std::vector<double> smooth_elev(n, 0.0);
+    std::vector<uint8_t> has_smooth(n, 0u);
+    std::vector<double> sample_buf;
+    sample_buf.reserve(kDemMaxWindowSamples);
+
+    // Process each continuous non-teleport sub-run [sub_s, sub_e) independently.
+    size_t sub_s = 0u;
+    while (sub_s < n) {
+        size_t sub_e = sub_s + 1u;
+        cum_dist[sub_s] = 0.0;
+        while (sub_e < n && edge_breaks[sub_e - 1u] == 0u) {
+            cum_dist[sub_e] = cum_dist[sub_e - 1u] + edge_dist[sub_e - 1u];
+            ++sub_e;
+        }
+
+        const double total_sub_dist = cum_dist[sub_e - 1u];
+        size_t win_lo = sub_s;
+        size_t win_hi = sub_s;
+
+        for (size_t i = sub_s; i < sub_e; ++i) {
+            const double d_i = cum_dist[i];
+            const double half_r =
+                std::min(kDemSmoothHalfWindowM, std::min(d_i, total_sub_dist - d_i));
+            const double lo_d = d_i - half_r;
+            const double hi_d = d_i + half_r;
+
+            while (win_lo < i && cum_dist[win_lo] < lo_d) {
+                ++win_lo;
+            }
+            while (win_hi < sub_e && cum_dist[win_hi] <= hi_d) {
+                ++win_hi;
+            }
+            if (win_hi <= i) {
+                win_hi = i + 1u;
+            }
+
+            if (has_elev[i] == 0u) {
+                continue;
+            }
+            sample_buf.clear();
+            const size_t span_pts = win_hi - win_lo;
+            const size_t step = (span_pts > kDemMaxWindowSamples)
+                                    ? ((span_pts + kDemMaxWindowSamples - 1u) / kDemMaxWindowSamples)
+                                    : 1u;
+            for (size_t j = win_lo; j < win_hi; j += step) {
+                if (has_elev[j] != 0u) {
+                    sample_buf.push_back(raw_elev[j]);
+                }
+            }
+            if (sample_buf.empty()) {
+                sample_buf.push_back(raw_elev[i]);
+            }
+            const size_t mid = sample_buf.size() / 2u;
+            std::nth_element(sample_buf.begin(),
+                             sample_buf.begin() + static_cast<std::ptrdiff_t>(mid),
+                             sample_buf.end());
+            double med = sample_buf[mid];
+            if ((sample_buf.size() % 2u) == 0u && mid > 0u) {
+                const auto lower_max = std::max_element(
+                    sample_buf.begin(),
+                    sample_buf.begin() + static_cast<std::ptrdiff_t>(mid));
+                med = 0.5 * (*lower_max + med);
+            }
+            smooth_elev[i] = med;
+            has_smooth[i] = 1u;
+        }
+
+        const double half_grade_w = 0.5 * kDemGradeWindowM;
+        size_t g_lo = sub_s;
+        size_t g_hi = sub_s;
+        for (size_t e = sub_s; e + 1u < sub_e; ++e) {
+            const double d_mid = 0.5 * (cum_dist[e] + cum_dist[e + 1u]);
+            double lo_d = d_mid - half_grade_w;
+            double hi_d = d_mid + half_grade_w;
+            if (lo_d < 0.0) {
+                lo_d = 0.0;
+                hi_d = std::min(total_sub_dist, kDemGradeWindowM);
+            } else if (hi_d > total_sub_dist) {
+                hi_d = total_sub_dist;
+                lo_d = std::max(0.0, total_sub_dist - kDemGradeWindowM);
+            }
+
+            while (g_lo + 1u < sub_e && cum_dist[g_lo] < lo_d) {
+                ++g_lo;
+            }
+            while (g_hi + 1u < sub_e && cum_dist[g_hi + 1u] <= hi_d) {
+                ++g_hi;
+            }
+
+            const size_t eff_lo = std::min(g_lo, e);
+            const size_t eff_hi = std::max(g_hi, e + 1u);
+            size_t left_idx = eff_lo;
+            while (left_idx <= eff_hi && has_smooth[left_idx] == 0u) {
+                ++left_idx;
+            }
+            size_t right_idx = eff_hi;
+            while (right_idx > left_idx && has_smooth[right_idx] == 0u) {
+                --right_idx;
+            }
+            if (left_idx < right_idx && has_smooth[left_idx] != 0u && has_smooth[right_idx] != 0u) {
+                const double span_m = cum_dist[right_idx] - cum_dist[left_idx];
+                if (span_m >= kDemMinSpanM) {
+                    const double grade =
+                        ((smooth_elev[right_idx] - smooth_elev[left_idx]) / span_m) * 100.0;
+                    if (std::isfinite(grade)) {
+                        edge_grades[e] = grade;
+                    }
+                }
+            }
+        }
+
+        sub_s = sub_e;
+    }
+
+    return edge_grades;
 }
 
 } // namespace
@@ -163,6 +316,8 @@ TV_REC_API tv_rec_status_t tv_rec_classify_segments(
 
             std::vector<traverse::rec::detail::ClassifiedEdge> edges;
             edges.reserve(run_end - run_start);
+            const auto smoothed_grades = traverse::rec::detail::compute_smoothed_dem_grades(
+                fixes, accepted, run_start, run_end, elevation_fn, elevation_ctx);
 
             bool in_suspect_run = false;
             bool suspect_promoted = false;
@@ -181,6 +336,9 @@ TV_REC_API tv_rec_status_t tv_rec_classify_segments(
                 const size_t idx_b = accepted[k];
                 const auto& a = fixes[idx_a];
                 const auto& b = fixes[idx_b];
+                const size_t edge_idx = k - run_start - 1u;
+                const double grade_pct =
+                    (edge_idx < smoothed_grades.size()) ? smoothed_grades[edge_idx] : 0.0;
 
                 // Handle timeless trackpoints (timestamp_ms == 0 in GPX/TCX imports without <time>):
                 // preserve geometric distance and teleport breaks while explicitly marking speed
@@ -189,8 +347,6 @@ TV_REC_API tv_rec_status_t tv_rec_classify_segments(
                     reset_suspect();
                     const double dist_m = traverse::rec::detail::haversine_distance_m(
                         a.lat_deg, a.lon_deg, b.lat_deg, b.lon_deg);
-                    const double grade_pct = traverse::rec::detail::query_dem_grade_pct(
-                        a, b, dist_m, elevation_fn, elevation_ctx);
                     if (dist_m > traverse::rec::detail::kTeleportMaxJumpM) {
                         ++current_out_seg;
                         edges.push_back(traverse::rec::detail::ClassifiedEdge{
@@ -232,8 +388,6 @@ TV_REC_API tv_rec_status_t tv_rec_classify_segments(
                 const double dist_m = traverse::rec::detail::haversine_distance_m(
                     a.lat_deg, a.lon_deg, b.lat_deg, b.lon_deg);
                 const double speed_kmh = (dist_m / dt_s) * 3.6;
-                const double grade_pct = traverse::rec::detail::query_dem_grade_pct(
-                    a, b, dist_m, elevation_fn, elevation_ctx);
 
                 // Rule 1: Jumps > 300 m or > 90 km/h break segment without interpolation
                 if (dist_m > traverse::rec::detail::kTeleportMaxJumpM ||

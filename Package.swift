@@ -36,6 +36,7 @@ let package = Package(
                 "CHANGELOG.md",
                 "LICENSE",
                 "THIRD_PARTY_NOTICES.md",
+                "vendor/h3/lib",
             ],
             sources: [
                 "src/rec_core.cpp",
@@ -47,11 +48,18 @@ let package = Package(
                 "src/cellset.cpp",
                 "src/h3.cpp",
                 "src/mobile.cpp",
-                "vendor/h3/lib",
+                "src/zstd_decode.cpp",
+                // WHY: h3_spm_*.c wrap vendor/h3/lib/*.c in #pragma GCC visibility push(hidden)
+                // (equivalent to -fvisibility=hidden without .unsafeFlags, keeping SemVer tag consumers valid).
+                "src/h3_spm_core.c",
+                "src/h3_spm_vertex.c",
                 "src/circle_clip.cpp",
             ],
             publicHeadersPath: "include",
-            cSettings: [.headerSearchPath("vendor/h3/include")],
+            cSettings: [
+                .headerSearchPath("vendor/h3/include"),
+                .headerSearchPath("vendor/h3/lib"),
+            ],
             cxxSettings: [
                 .headerSearchPath("include"),
                 .headerSearchPath("src"),
