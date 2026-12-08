@@ -245,32 +245,12 @@ bool build_dynamic_trees(BitReader& br, HuffmanTree& litlen, HuffmanTree& dist) 
     return litlen.build(lengths, nlen) && dist.build(lengths + nlen, ndist, true);
 }
 
-} // namespace
+using Clock = std::chrono::steady_clock;
 
-tv_rec_status_t inflate_raw_deflate(
-    const uint8_t* src,
-    size_t src_len,
-    size_t max_out_bytes,
-    uint64_t max_ratio,
-    std::vector<uint8_t>& out
-) noexcept {
-    out.clear();
-    if (src == nullptr && src_len > 0u) {
-        return TV_REC_ERR_INVALID_ARG;
-    }
-
-    size_t effective_limit = max_out_bytes;
-    if (max_ratio > 0ull) {
-        if (src_len == 0u) {
-            effective_limit = 0u;
-        } else if (static_cast<uint64_t>(src_len) <=
-                   static_cast<uint64_t>(std::numeric_limits<size_t>::max()) / max_ratio) {
-            const auto ratio_cap = static_cast<size_t>(static_cast<uint64_t>(src_len) * max_ratio);
-            if (ratio_cap < effective_limit) {
-                effective_limit = ratio_cap;
-            }
-        }
-    }
+tv_rec_status_t inflate_member(const uint8_t* src, size_t src_len, size_t effective_limit,
+                               Clock::time_point deadline, std::vector<uint8_t>& out,
+                               size_t& consumed) noexcept {
+    const size_t member_start = out.size();
 
     static constexpr uint16_t kLenBase[29] = {
         3,  4,  5,  6,  7,  8,  9,  10, 11,  13,  15,  17,  19,  23, 27,
@@ -292,7 +272,6 @@ tv_rec_status_t inflate_raw_deflate(
 
     try {
         BitReader br(src, src_len);
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         uint32_t bfinal = 0u;
         uint32_t block_count = 0u;
         uint32_t empty_block_streak = 0u;
@@ -386,7 +365,7 @@ tv_rec_status_t inflate_raw_deflate(
                         const size_t match_dist =
                             static_cast<size_t>(kDistBase[dsym]) + static_cast<size_t>(extra_dist);
 
-                        if (match_dist == 0u || match_dist > out.size()) {
+                        if (match_dist == 0u || match_dist > out.size() - member_start) {
                             out.clear();
                             return TV_REC_ERR_CORRUPT_DATA;
                         }
@@ -418,6 +397,7 @@ tv_rec_status_t inflate_raw_deflate(
                 empty_block_streak = 0u;
             }
         } while (bfinal == 0u);
+        consumed = br.pos;
     } catch (const std::bad_alloc&) {
         out.clear();
         return TV_REC_ERR_OUT_OF_MEMORY;
@@ -426,6 +406,79 @@ tv_rec_status_t inflate_raw_deflate(
         return TV_REC_ERR_CORRUPT_DATA;
     }
 
+    return TV_REC_OK;
+}
+
+size_t gzip_header_size(const uint8_t* bytes, size_t length) noexcept {
+    if (length < 10 || bytes[0] != 0x1f || bytes[1] != 0x8b || bytes[2] != 8) return 0;
+    const auto flags = bytes[3];
+    if (flags & 0xe0) return 0;
+    size_t pos = 10;
+    if (flags & 4) {
+        if (length - pos < 2) return 0;
+        const auto extra = read_u16_le(bytes + pos);
+        pos += 2;
+        if (length - pos < extra) return 0;
+        pos += extra;
+    }
+    for (const int flag : {8, 16}) {
+        if (!(flags & flag)) continue;
+        const auto* end = static_cast<const uint8_t*>(std::memchr(bytes + pos, 0, length - pos));
+        if (!end) return 0;
+        pos = static_cast<size_t>(end - bytes) + 1;
+    }
+    if (flags & 2) {
+        if (length - pos < 2 || read_u16_le(bytes + pos) != static_cast<uint16_t>(crc32_ieee(bytes, pos)))
+            return 0;
+        pos += 2;
+    }
+    return pos;
+}
+
+} // namespace
+
+tv_rec_status_t inflate_raw_deflate(const uint8_t* src, size_t src_len, size_t max_out_bytes,
+                                    uint64_t max_ratio, std::vector<uint8_t>& out) noexcept {
+    out.clear();
+    if (!src && src_len) return TV_REC_ERR_INVALID_ARG;
+    size_t effective_limit = max_out_bytes;
+    if (max_ratio > 0ull) {
+        if (src_len == 0u) {
+            effective_limit = 0u;
+        } else if (static_cast<uint64_t>(src_len) <=
+                   static_cast<uint64_t>(std::numeric_limits<size_t>::max()) / max_ratio) {
+            const auto ratio_cap = static_cast<size_t>(static_cast<uint64_t>(src_len) * max_ratio);
+            if (ratio_cap < effective_limit) {
+                effective_limit = ratio_cap;
+            }
+        }
+    }
+    size_t consumed = 0;
+    return inflate_member(src, src_len, effective_limit, Clock::now() + std::chrono::seconds(5), out, consumed);
+}
+
+tv_rec_status_t inflate_gzip(const uint8_t* bytes, size_t length, size_t max_output,
+                             std::vector<uint8_t>& out) noexcept {
+    out.clear();
+    const auto deadline = Clock::now() + std::chrono::seconds(5);
+    size_t pos = 0;
+    do {
+        if (length - pos < 18 || Clock::now() > deadline) return TV_REC_ERR_CORRUPT_DATA;
+        const auto header = gzip_header_size(bytes + pos, length - pos - 8);
+        if (!header) return TV_REC_ERR_CORRUPT_DATA;
+        pos += header;
+        const size_t start = out.size();
+        size_t used = 0;
+        auto status = inflate_member(bytes + pos, length - pos - 8, max_output, deadline, out, used);
+        if (status != TV_REC_OK) return status;
+        pos += used;
+        const size_t size = out.size() - start;
+        if (size > used * uint64_t{TV_REC_ZIP_MAX_COMPRESSION_RATIO} ||
+            size != read_u32_le(bytes + pos + 4) ||
+            crc32_ieee(size ? out.data() + start : nullptr, size) != read_u32_le(bytes + pos))
+            return TV_REC_ERR_CORRUPT_DATA;
+        pos += 8;
+    } while (pos < length);
     return TV_REC_OK;
 }
 

@@ -18,6 +18,7 @@
     "build.gradle.kts",
     "include/",
     "src/",
+    "vendor/h3/",
     "exports/",
     "ios/",
     "android/",
@@ -39,6 +40,10 @@
     "CMakeLists.txt",
     "Package.swift",
     "settings.gradle.kts",
+    "vendor/h3/VERSION",
+    "vendor/h3/LICENSE",
+    "vendor/h3/NOTICE",
+    "include/tv_rec_mobile.h",
     "include/tv_rec_core.h"
   ],
   "synthetic_bboxes": [

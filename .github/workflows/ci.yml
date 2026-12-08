@@ -28,8 +28,7 @@ jobs:
             -DTV_REC_ENABLE_ASAN=ON \
             -DTV_REC_ENABLE_LIBFUZZER=ON
           cmake --build build-fuzz --target fuzz_parsers_smoke
-          mkdir -p /tmp/tv-rec-fuzz-corpus
-          python3 -c "from pathlib import Path; Path('/tmp/tv-rec-fuzz-corpus/seed_gpx.bin').write_bytes(b'\x01' + Path('fixtures/synthetic_berlin_loop.gpx').read_bytes())"
+          python3 fuzz/seed_corpus.py /tmp/tv-rec-fuzz-corpus
           ./build-fuzz/tests/fuzz_parsers_smoke /tmp/tv-rec-fuzz-corpus -max_total_time=15 -error_exitcode=1
 
   swiftpm-macos:

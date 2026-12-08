@@ -53,18 +53,13 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|AppleClang|GNU")
 endif()
 add_test(NAME test_rec_log_macro COMMAND test_rec_log_macro)
 
+add_executable(fuzz_parsers_smoke
+    "${CMAKE_SOURCE_DIR}/fuzz/fuzz_parsers.cpp"
+    $<TARGET_OBJECTS:traverse_ride_recording_obj>
+)
+target_include_directories(fuzz_parsers_smoke PRIVATE "${CMAKE_SOURCE_DIR}/include" "${CMAKE_SOURCE_DIR}/src")
 if(TV_REC_ENABLE_LIBFUZZER)
-    # Link coverage-instrumented OBJECT files directly with libFuzzer runtime so
-    # every branch inside FIT/GPX/TCX/ZIP/DEFLATE parsers reports coverage feedback.
-    add_executable(fuzz_parsers_smoke
-        "${CMAKE_SOURCE_DIR}/fuzz/fuzz_parsers.cpp"
-        $<TARGET_OBJECTS:traverse_ride_recording_obj>
-    )
-    target_include_directories(fuzz_parsers_smoke PRIVATE "${CMAKE_SOURCE_DIR}/include")
     target_compile_definitions(fuzz_parsers_smoke PRIVATE TV_REC_HAS_LIBFUZZER=1)
-else()
-    add_executable(fuzz_parsers_smoke "${CMAKE_SOURCE_DIR}/fuzz/fuzz_parsers.cpp")
-    target_link_libraries(fuzz_parsers_smoke PRIVATE traverse_ride_recording_core)
 endif()
 target_compile_features(fuzz_parsers_smoke PRIVATE cxx_std_20)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|AppleClang|GNU")
@@ -81,3 +76,5 @@ endif()
 if(NOT TV_REC_ENABLE_LIBFUZZER)
     add_test(NAME fuzz_parsers_smoke COMMAND fuzz_parsers_smoke)
 endif()
+tv_rec_add_unit_test(tv_rec_test_h3 test_h3.cpp)
+add_test(NAME tv_rec_test_h3 COMMAND tv_rec_test_h3)

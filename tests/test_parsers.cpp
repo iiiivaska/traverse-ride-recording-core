@@ -1,4 +1,5 @@
 #include "tv_rec_core.h"
+#include "tv_rec_mobile.h"
 
 #include <cmath>
 #include <cstdio>
@@ -401,6 +402,70 @@ void test_gpx_and_tcx_parsers(const char* gpx_fixture_path) {
     }
 }
 
+std::vector<uint8_t> gzip_stored_member(const std::vector<uint8_t>& bytes) {
+    std::vector<uint8_t> member{0x1f, 0x8b, 8, 0x1e, 0, 0, 0, 0, 0, 255};
+    member.insert(member.end(), {0, 0, 'f', 0, 'c', 0});
+    push_u16_le(member, static_cast<uint16_t>(calc_crc32(member.data(), member.size())));
+    member.push_back(1);
+    const auto len = static_cast<uint16_t>(bytes.size());
+    push_u16_le(member, len);
+    push_u16_le(member, static_cast<uint16_t>(~len));
+    member.insert(member.end(), bytes.begin(), bytes.end());
+    push_u32_le(member, calc_crc32(bytes.data(), bytes.size()));
+    push_u32_le(member, len);
+    return member;
+}
+
+void test_gzip_activities_in_zip() {
+    const std::string gpx = "<gpx><trk><trkseg><trkpt lat='52.51' lon='13.35'/></trkseg></trk></gpx>";
+    const std::string tcx = "<TrainingCenterDatabase><Activities><Activity Sport='Biking'><Lap><Track>"
+        "<Trackpoint><Position><LatitudeDegrees>52.51</LatitudeDegrees><LongitudeDegrees>13.35</LongitudeDegrees>"
+        "</Position></Trackpoint></Track></Lap></Activity></Activities></TrainingCenterDatabase>";
+    const auto mid = gpx.begin() + gpx.size() / 2;
+    auto multi = gzip_stored_member({gpx.begin(), mid});
+    const auto tail = gzip_stored_member({mid, gpx.end()});
+    multi.insert(multi.end(), tail.begin(), tail.end());
+
+    using Tracks = std::vector<std::pair<int, size_t>>;
+    Tracks tracks;
+    auto import = [&](const std::vector<ZipBuildEntry>& entries) {
+        tracks.clear();
+        const auto zip = build_zip(entries);
+        const int fd = write_temp_fd(zip.data(), zip.size());
+        const auto st = tv_rec_import_track_words_fd(fd, TV_REC_FMT_UNKNOWN,
+            [](int format, const int64_t*, size_t n, void* ctx) {
+                static_cast<Tracks*>(ctx)->emplace_back(format, n / TV_REC_FIX_WORDS);
+                return TV_REC_OK;
+            }, &tracks);
+        EXPECT_TRUE(::fcntl(fd, F_GETFD) != -1);
+        ::close(fd);
+        return st;
+    };
+    EXPECT_EQ(import({{"activities/a.fit.gz", gzip_stored_member(build_synthetic_fit(true, true))},
+                      {"activities/b.GPX.GZ", multi},
+                      {"activities/c.tcx.gz", gzip_stored_member({tcx.begin(), tcx.end()})}}), TV_REC_OK);
+    EXPECT_TRUE((tracks == Tracks{{TV_REC_FMT_FIT, 2}, {TV_REC_FMT_GPX, 1}, {TV_REC_FMT_TCX, 1}}));
+
+    for (size_t offset : {multi.size() - 8, multi.size() - 4, size_t{16}}) {
+        auto corrupt = multi;
+        corrupt[offset] ^= 1;
+        EXPECT_EQ(import({{"activities/b.gpx.gz", corrupt}}), TV_REC_ERR_CORRUPT_DATA);
+        EXPECT_TRUE(tracks.empty());
+    }
+    const std::vector<uint8_t> over_ratio{
+        0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xed, 0xdc, 0xb1, 0x0d, 0x83,
+        0x30, 0x14, 0x04, 0xd0, 0x55, 0xdc, 0xb9, 0xc3, 0x02, 0xe4, 0xce, 0x78, 0x17, 0x0a, 0x44,
+        0x01, 0x4a, 0x50, 0xe2, 0x22, 0xe3, 0x47, 0x20, 0x31, 0x03, 0xcd, 0x7b, 0xc5, 0xfd, 0x2b,
+        0x6e, 0x86, 0x5f, 0xd6, 0xe3, 0x57, 0x4b, 0xfb, 0x6c, 0x57, 0x7c, 0x97, 0xf5, 0xba, 0x47,
+        0x0b, 0xfb, 0xdc, 0xa6, 0x98, 0x87, 0x2e, 0xf7, 0x31, 0xec, 0xef, 0xd7, 0x14, 0xfb, 0xb1,
+        0x1b, 0x73, 0x4c, 0xb5, 0xa4, 0x7b, 0x78, 0x96, 0x1a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0xc7, 0x95, 0x74, 0x7e, 0x10,
+        0xf8, 0x03, 0xd1, 0xb5, 0xc5, 0x53, 0x47, 0x40, 0x00, 0x00
+    };
+    EXPECT_EQ(import({{"activities/b.gpx.gz", over_ratio}}), TV_REC_ERR_CORRUPT_DATA);
+    EXPECT_TRUE(tracks.empty());
+}
+
 void test_zip_streaming_and_hypothesis2_security() {
     // 1. Valid ZIP with STORED entry + valid RFC 1951 DEFLATE entry (fixed Huffman)
     const std::string gpx_text =
@@ -517,6 +582,14 @@ void test_zip_streaming_and_hypothesis2_security() {
     };
 
     EXPECT_EQ(tv_rec_stream_zip_fd(zfd, cb, &cap), TV_REC_OK);
+    std::vector<size_t> point_counts;
+    const auto on_track = [](int format, const int64_t* words, size_t count, void* context) {
+        if (format != TV_REC_FMT_GPX || !words) return TV_REC_ERR_CORRUPT_DATA;
+        static_cast<std::vector<size_t>*>(context)->push_back(count / TV_REC_FIX_WORDS);
+        return TV_REC_OK;
+    };
+    EXPECT_EQ(tv_rec_import_track_words_fd(zfd, 0, on_track, &point_counts), TV_REC_OK);
+    EXPECT_TRUE((point_counts == std::vector<size_t>{1, 4}));
     ::close(zfd);
     EXPECT_EQ(cap.count, 4);
     EXPECT_EQ(cap.gpx_pts, 1u);
@@ -690,6 +763,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "FAIL: missing synthetic_berlin_loop.gpx argument\n");
         ++g_failures;
     }
+    test_gzip_activities_in_zip();
     test_zip_streaming_and_hypothesis2_security();
 
     if (g_failures != 0) {

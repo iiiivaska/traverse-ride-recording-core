@@ -13,6 +13,9 @@
 
 namespace traverse::rec::detail {
 
+tv_rec_status_t classified_track_cells(const tv_rec_gps_fix_t* fixes, size_t count, int resolution,
+    bool confirmed_descent, uint64_t** cells, size_t* cell_count);
+
 inline constexpr double kEarthRadiusMeters = 6371008.8;
 inline constexpr double kPi = 3.14159265358979323846;
 inline constexpr double kDegToRad = kPi / 180.0;
@@ -126,6 +129,9 @@ tv_rec_status_t inflate_raw_deflate(
     uint64_t max_ratio,
     std::vector<uint8_t>& out
 ) noexcept;
+
+tv_rec_status_t inflate_gzip(const uint8_t* bytes, size_t length, size_t max_output,
+                             std::vector<uint8_t>& out) noexcept;
 
 extern std::atomic<uint8_t> g_channel_levels[TV_REC_LOG_CH_COUNT];
 extern std::atomic<uint8_t> g_sink_state;

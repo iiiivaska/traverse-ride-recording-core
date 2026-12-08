@@ -1,19 +1,11 @@
-#include "tv_rec_core.h"
+#include "archive_import.h"
 
 #include <cstddef>
 #include <cstdint>
 
 namespace {
 
-tv_rec_status_t fuzz_zip_cb(
-    const tv_rec_zip_entry_info_t* /*info*/,
-    const uint8_t* data,
-    size_t data_len,
-    void* /*ctx*/
-) {
-    tv_rec_parsed_track_t track{};
-    (void)tv_rec_parse_fit_bytes(data, data_len, &track);
-    tv_rec_parsed_track_free(&track);
+tv_rec_status_t discard_track(int, const int64_t*, size_t, void*) {
     return TV_REC_OK;
 }
 
@@ -24,7 +16,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         return 0;
     }
 
-    const uint8_t selector = data[0] & 0x03u;
+    const uint8_t selector = data[0] & 0x07u;
     const uint8_t* payload = data + 1u;
     const size_t payload_len = size - 1u;
 
@@ -39,7 +31,18 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         (void)tv_rec_parse_tcx_bytes(payload, payload_len, &track);
         tv_rec_parsed_track_free(&track);
     } else {
-        (void)tv_rec_stream_zip_bytes(payload, payload_len, &fuzz_zip_cb, nullptr);
+        using namespace traverse::rec::detail;
+        ImportContext context{discard_track, nullptr};
+        if (selector == 3 || selector == 7) {
+            (void)tv_rec_stream_zip_bytes(payload, payload_len, import_archive_entry, &context);
+        } else {
+            // Exercise member mutations independently of the outer ZIP CRC.
+            constexpr const char* paths[] = {"activities/a.fit.gz", "activities/a.gpx.gz", "activities/a.tcx.gz"};
+            tv_rec_zip_entry_info_t entry{};
+            entry.path = paths[selector - 4];
+            entry.compressed_size = entry.uncompressed_size = payload_len;
+            (void)import_archive_entry(&entry, payload, payload_len, &context);
+        }
     }
     return 0;
 }

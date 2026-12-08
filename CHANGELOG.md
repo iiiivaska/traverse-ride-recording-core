@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- Vendored the Uber H3 4.2.1 C core with `-fvisibility=hidden`. Four C11 functions expose coordinate conversion, parent lookup and track-to-cells extraction.
+- Streaming ZIP imports decode RFC 1952 gzip members in `activities/*.fit.gz`, `*.gpx.gz` and `*.tcx.gz` with ZIP/gzip bomb limits and libFuzzer coverage.
+
 ## 0.2.0
 
 - Added autonomous zero-coupling C11 typed log sink (`tv_rec_log_register_sink`, `tv_rec_log_set_channel_level`, `tv_rec_log_get_channel_level`, `tv_rec_log_event_name`, `tv_rec_log_channel_name`, `tv_rec_log_key_name`, `tv_rec_log_dict_version`) with fixed `128 B` POD `tv_rec_log_record_t` records, numeric `sdk.rec.*` channels, and mandatory per-field `sensitivity = NONE|GEO|PHI|PATH` (`ADR-006`).

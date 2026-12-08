@@ -163,6 +163,13 @@ TV_REC_API tv_rec_status_t tv_rec_classify_segments(
     tv_rec_anticheat_result_t* out_result
 );
 
+TV_REC_API tv_rec_status_t tv_rec_lat_lng_to_cell(double lat_deg, double lon_deg, int resolution, uint64_t* out_cell);
+TV_REC_API tv_rec_status_t tv_rec_cell_to_lat_lng(uint64_t cell, double* out_lat_deg, double* out_lon_deg);
+TV_REC_API tv_rec_status_t tv_rec_cell_to_parent(uint64_t cell, int parent_res, uint64_t* out_parent);
+/* The sorted unique output belongs to the caller. Release with tv_rec_cellset_free. */
+TV_REC_API tv_rec_status_t tv_rec_track_to_cells(const tv_rec_gps_fix_t* fixes, size_t fix_count,
+                                                int resolution, uint64_t** out_cells, size_t* out_count);
+
 /* Releases memory inside tv_rec_anticheat_result_t and resets all fields to zero. */
 TV_REC_API void tv_rec_anticheat_result_free(tv_rec_anticheat_result_t* result);
 

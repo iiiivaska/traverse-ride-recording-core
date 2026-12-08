@@ -45,12 +45,17 @@ let package = Package(
                 "src/inflate.cpp",
                 "src/parsers.cpp",
                 "src/cellset.cpp",
+                "src/h3.cpp",
+                "src/mobile.cpp",
+                "vendor/h3/lib",
                 "src/circle_clip.cpp",
             ],
             publicHeadersPath: "include",
+            cSettings: [.headerSearchPath("vendor/h3/include")],
             cxxSettings: [
                 .headerSearchPath("include"),
                 .headerSearchPath("src"),
+                .headerSearchPath("vendor/h3/include"),
             ]
         ),
         .target(
